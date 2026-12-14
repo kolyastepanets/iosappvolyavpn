@@ -13,13 +13,17 @@ final class AuthViewModel: ObservableObject {
     }
 
     func login(email: String, password: String) {
-        authenticate(defaultMessage: { status in status == 401 ? "Invalid email or password" : "Login failed (\(status))" }) {
+        authenticate(defaultMessage: { status in
+            status == 401 ? String(localized: "Invalid email or password") : String(localized: "Login failed (\(status))")
+        }) {
             try await self.app.api.login(email: email, password: password)
         }
     }
 
     func signup(email: String, password: String, passwordConfirmation: String) {
-        authenticate(defaultMessage: { status in status == 422 ? "Invalid registration details" : "Signup failed (\(status))" }) {
+        authenticate(defaultMessage: { status in
+            status == 422 ? String(localized: "Invalid registration details") : String(localized: "Signup failed (\(status))")
+        }) {
             try await self.app.api.signup(email: email, password: password, passwordConfirmation: passwordConfirmation)
         }
     }
@@ -34,7 +38,7 @@ final class AuthViewModel: ObservableObject {
                     return
                 }
                 isLoading = false
-                authenticate(defaultMessage: { status in "Google sign in failed (\(status))" }) {
+                authenticate(defaultMessage: { status in String(localized: "Google sign in failed (\(status))") }) {
                     try await self.app.api.googleAuth(idToken: idToken)
                 }
             } catch {
@@ -51,11 +55,12 @@ final class AuthViewModel: ObservableObject {
                   let tokenData = credential.identityToken,
                   let idToken = String(data: tokenData, encoding: .utf8)
             else {
-                error = "Apple sign in failed: no identity token"
+                error = String(localized: "Apple sign in failed: no identity token")
                 return
             }
-            authenticate(defaultMessage: { status in "Apple sign in failed (\(status))" }) {
-                try await self.app.api.appleAuth(idToken: idToken)
+            let authorizationCode = credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
+            authenticate(defaultMessage: { status in String(localized: "Apple sign in failed (\(status))") }) {
+                try await self.app.api.appleAuth(idToken: idToken, authorizationCode: authorizationCode)
             }
         case .failure(let failure):
             if let authError = failure as? ASAuthorizationError, authError.code == .canceled { return }

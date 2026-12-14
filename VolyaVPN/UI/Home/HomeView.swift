@@ -36,7 +36,7 @@ struct HomeView: View {
                         if let server = viewModel.server(named: serverName) {
                             FlagView(country: server.country, width: 20)
                         }
-                        Text(serverName)
+                        Text(viewModel.displayName(ofServerNamed: serverName))
                             .font(.subheadline)
                             .foregroundStyle(Color.volyaOnSurface.opacity(0.7))
                     }
@@ -50,10 +50,20 @@ struct HomeView: View {
                 )
                 .padding(.top, 48)
 
-                if viewModel.isSubscribed == false && tunnel.state == .disconnected {
-                    Button("Subscribe to connect") { viewModel.openPaywall() }
-                        .buttonStyle(PrimaryButtonStyle(height: 56, fontSize: 18))
+                if let usage = viewModel.freeUsage {
+                    Text("Free plan · \(Gigabytes.format(usage.usedBytes)) of \(Gigabytes.format(usage.capBytes)) GB used this month")
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(Color.volyaOnSurface.opacity(0.7))
                         .padding(.top, 16)
+                }
+
+                if viewModel.isSubscribed == false && tunnel.state == .disconnected {
+                    Button(viewModel.freeUsage == nil ? "Subscribe to connect" as LocalizedStringKey : "Go Premium — no limits") {
+                        viewModel.openPaywall()
+                    }
+                    .buttonStyle(PrimaryButtonStyle(height: 56, fontSize: 18))
+                    .padding(.top, 16)
                 }
 
                 ServerSelector(
@@ -99,19 +109,19 @@ struct HomeView: View {
             presenting: viewModel.connectionSuggestion
         ) { suggestion in
             if let alternative = suggestion.alternative {
-                Button("Switch to \(alternative.name)") { viewModel.switchToSuggestion(alternative) }
+                Button("Switch to \(alternative.displayName)") { viewModel.switchToSuggestion(alternative) }
             }
             Button("Not now", role: .cancel) {}
         } message: { suggestion in
             if let alternative = suggestion.alternative {
-                Text("\(suggestion.failedServerName) isn't carrying traffic from your network right now. Connect to \(alternative.name) instead?")
+                Text("\(suggestion.failedServerName) isn't carrying traffic from your network right now. Connect to \(alternative.displayName) instead?")
             } else {
                 Text("\(suggestion.failedServerName) isn't carrying traffic from your network right now. Try a different location.")
             }
         }
     }
 
-    private var statusTitle: String {
+    private var statusTitle: LocalizedStringKey {
         switch tunnel.state {
         case .connected: return "Connected"
         case .connecting: return "Connecting…"
@@ -160,7 +170,7 @@ private struct ConnectButton: View {
         .buttonStyle(.plain)
         .disabled(isWorking)
         .animation(.easeInOut(duration: 0.3), value: color)
-        .accessibilityLabel(state == .connected ? "Disconnect" : "Connect")
+        .accessibilityLabel(state == .connected ? Text("Disconnect") : Text("Connect"))
     }
 }
 
@@ -183,7 +193,7 @@ private struct ServerSelector: View {
             HStack(spacing: 12) {
                 if let selected, !isLoading {
                     FlagView(country: selected.country)
-                    Text(selected.name)
+                    Text(selected.displayName)
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(Color.volyaOnSurface)
                 } else {
@@ -266,7 +276,7 @@ private struct ServerPickerSheet: View {
         } label: {
             HStack(spacing: 14) {
                 FlagView(country: server.country)
-                Text(server.name)
+                Text(server.displayName)
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Color.volyaOnSurface)
                 Spacer()

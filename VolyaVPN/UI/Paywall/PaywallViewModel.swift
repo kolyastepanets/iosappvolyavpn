@@ -27,10 +27,12 @@ final class PaywallViewModel: ObservableObject {
         let badge: String?
     }
 
-    private static let planMeta: [String: PlanMeta] = [
-        "com.volyavpn.app.monthly": PlanMeta(order: 0, title: "Monthly", badge: nil),
-        "com.volyavpn.app.annual": PlanMeta(order: 1, title: "Annual", badge: "Best value")
-    ]
+    private static var planMeta: [String: PlanMeta] {
+        [
+            "com.volyavpn.app.monthly": PlanMeta(order: 0, title: String(localized: "Monthly"), badge: nil),
+            "com.volyavpn.app.annual": PlanMeta(order: 1, title: String(localized: "Annual"), badge: String(localized: "Best value"))
+        ]
+    }
 
     private let app: AppModel
     private var started = false
@@ -64,10 +66,10 @@ final class PaywallViewModel: ObservableObject {
                     if entitlement.subscribed {
                         purchased = true
                     } else {
-                        error = "Purchase not active yet. Try again shortly."
+                        error = String(localized: "Purchase not active yet. Try again shortly.")
                     }
                 case .pending:
-                    error = "Your purchase is waiting for approval. You'll get access once it's approved."
+                    error = String(localized: "Your purchase is waiting for approval. You'll get access once it's approved.")
                 case .cancelled:
                     break
                 }
@@ -87,7 +89,7 @@ final class PaywallViewModel: ObservableObject {
                 if try await app.store.restoreOwnedPurchases(syncWithAppStore: true) {
                     purchased = true
                 } else {
-                    error = "No active App Store subscription found for this Apple ID."
+                    error = String(localized: "No active App Store subscription found for this Apple ID.")
                 }
             } catch {
                 self.error = error.localizedDescription
@@ -106,10 +108,10 @@ final class PaywallViewModel: ObservableObject {
                 if entitlement.subscribed {
                     purchased = true
                 } else {
-                    error = "No active subscription found yet. If you just subscribed, give it a moment and try again."
+                    error = String(localized: "No active subscription found yet. If you just subscribed, give it a moment and try again.")
                 }
             } catch {
-                self.error = "Failed to load account: \(error.localizedDescription)"
+                self.error = String(localized: "Failed to load account: \(error.localizedDescription)")
             }
         }
     }
@@ -149,28 +151,49 @@ final class PaywallViewModel: ObservableObject {
               await subscription.isEligibleForIntroOffer
         else { return nil }
 
-        let count = offer.period.value * max(offer.periodCount, 1)
-        let duration = "\(count) \(unitName(offer.period.unit))\(count == 1 ? "" : "s")"
+        let duration = durationText(offer.period.value * max(offer.periodCount, 1), offer.period.unit)
         switch offer.paymentMode {
         case .freeTrial:
-            return "First \(duration) free"
+            return String(localized: "First \(duration) free")
         default:
-            return "\(offer.displayPrice) for the first \(duration)"
+            return String(localized: "\(offer.displayPrice) for the first \(duration)")
         }
     }
 
     private static func periodText(_ period: Product.SubscriptionPeriod) -> String {
-        let unit = unitName(period.unit)
-        return period.value == 1 ? unit : "\(period.value) \(unit)s"
+        guard period.value == 1 else { return durationText(period.value, period.unit) }
+        switch period.unit {
+        case .day: return String(localized: "day")
+        case .week: return String(localized: "week")
+        case .month: return String(localized: "month")
+        case .year: return String(localized: "year")
+        @unknown default: return durationText(period.value, period.unit)
+        }
     }
 
-    private static func unitName(_ unit: Product.SubscriptionPeriod.Unit) -> String {
+    nonisolated static func durationText(_ value: Int, _ unit: Product.SubscriptionPeriod.Unit, locale: Locale = AppConfig.appLocale) -> String {
+        var components = DateComponents()
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        var calendar = Calendar.current
+        calendar.locale = locale
+        formatter.calendar = calendar
         switch unit {
-        case .day: return "day"
-        case .week: return "week"
-        case .month: return "month"
-        case .year: return "year"
-        @unknown default: return "period"
+        case .day:
+            components.day = value
+            formatter.allowedUnits = [.day]
+        case .week:
+            components.weekOfMonth = value
+            formatter.allowedUnits = [.weekOfMonth]
+        case .month:
+            components.month = value
+            formatter.allowedUnits = [.month]
+        case .year:
+            components.year = value
+            formatter.allowedUnits = [.year]
+        @unknown default:
+            return String(value)
         }
+        return formatter.string(from: components) ?? String(value)
     }
 }

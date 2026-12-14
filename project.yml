@@ -54,7 +54,7 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Dark
-        API_BASE_URL: $(API_BASE_URL)
+        API_BASE_URLS: $(API_BASE_URLS)
         GIDClientID: $(GOOGLE_IOS_CLIENT_ID)
         CFBundleURLTypes:
           - CFBundleURLName: google-sign-in

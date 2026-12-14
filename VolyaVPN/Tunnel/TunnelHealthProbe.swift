@@ -1,7 +1,7 @@
 import Foundation
 
 struct TunnelHealthProbe {
-    var url = URL(string: "/api/v1/net_check", relativeTo: AppConfig.apiBaseURL)!.absoluteURL
+    var baseURL: () -> URL = { AppConfig.apiBaseURLs[0] }
     var minBytes = 64 * 1024
     var timeout: TimeInterval = 10
 
@@ -27,6 +27,7 @@ struct TunnelHealthProbe {
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
 
+        let url = URL(string: "/api/v1/net_check", relativeTo: baseURL())!.absoluteURL
         var request = URLRequest(url: url)
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
 

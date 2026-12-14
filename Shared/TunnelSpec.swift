@@ -90,11 +90,11 @@ enum TunnelFailure: Int {
     var message: String {
         switch self {
         case .invalidConfiguration:
-            return "The VPN configuration is invalid. Please try again."
+            return String(localized: "The VPN configuration is invalid. Please try again.")
         case .adapterFailed:
-            return "Couldn't start the VPN tunnel."
+            return String(localized: "Couldn't start the VPN tunnel.")
         case .handshakeTimeout:
-            return "Couldn't reach the VPN server. Your network may be blocking the connection."
+            return String(localized: "Couldn't reach the VPN server. Your network may be blocking the connection.")
         }
     }
 }

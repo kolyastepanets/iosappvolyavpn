@@ -5,6 +5,7 @@ final class ProfileViewModel: ObservableObject {
     @Published private(set) var email: String?
     @Published private(set) var subscribed: Bool?
     @Published private(set) var subscription: SubscriptionDTO?
+    @Published private(set) var freeUsage: FreeUsageDTO?
     @Published private(set) var isLoading = false
     @Published private(set) var isDeleting = false
     @Published var error: String?
@@ -25,8 +26,9 @@ final class ProfileViewModel: ObservableObject {
                 email = entitlement.user?.email ?? email
                 subscribed = entitlement.subscribed
                 subscription = entitlement.subscription
+                freeUsage = entitlement.freeUsage
             } catch {
-                self.error = "Couldn't refresh account details"
+                self.error = String(localized: "Couldn't refresh account details")
             }
         }
     }
@@ -40,7 +42,7 @@ final class ProfileViewModel: ObservableObject {
                 try await app.api.deleteAccount()
                 await app.accountDeleted()
             } catch {
-                self.error = "Couldn't delete your account: \(error.localizedDescription)"
+                self.error = String(localized: "Couldn't delete your account: \(error.localizedDescription)")
             }
         }
     }

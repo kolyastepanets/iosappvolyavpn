@@ -27,13 +27,16 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if app.isAuthenticated {
+            if !app.hasAcceptedPrivacyNotice {
+                PrivacyNoticeView { app.acceptPrivacyNotice() }
+            } else if app.isAuthenticated {
                 MainFlow(app: app)
             } else {
                 AuthFlow(app: app)
             }
         }
         .animation(.default, value: app.isAuthenticated)
+        .animation(.default, value: app.hasAcceptedPrivacyNotice)
     }
 }
 

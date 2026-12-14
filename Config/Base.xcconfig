@@ -1,7 +1,7 @@
 APP_BUNDLE_ID = com.volyavpn.app
 DEVELOPMENT_TEAM =
 
-API_BASE_URL = https:/$()/volyavpn.com
+API_BASE_URLS = https:/$()/feed.littleplanespotter.com https:/$()/volyavpn.com
 
 GOOGLE_IOS_CLIENT_ID_PREFIX =
 GOOGLE_IOS_CLIENT_ID = $(GOOGLE_IOS_CLIENT_ID_PREFIX).apps.googleusercontent.com

@@ -38,10 +38,10 @@ final class StoreManager {
         do {
             products = try await Product.products(for: AppConfig.appStoreProductIDs)
         } catch {
-            throw StoreError(message: "Failed to load plans: \(error.localizedDescription)")
+            throw StoreError(message: String(localized: "Failed to load plans: \(error.localizedDescription)"))
         }
         guard !products.isEmpty else {
-            throw StoreError(message: "Failed to load plans: no subscriptions available from the App Store")
+            throw StoreError(message: String(localized: "Failed to load plans: no subscriptions available from the App Store"))
         }
         return products
     }
@@ -51,7 +51,7 @@ final class StoreManager {
         do {
             result = try await product.purchase()
         } catch {
-            throw StoreError(message: "App Store error: \(error.localizedDescription)")
+            throw StoreError(message: String(localized: "App Store error: \(error.localizedDescription)"))
         }
 
         switch result {
@@ -71,7 +71,7 @@ final class StoreManager {
             do {
                 try await AppStore.sync()
             } catch {
-                throw StoreError(message: "Couldn't reach the App Store: \(error.localizedDescription)")
+                throw StoreError(message: String(localized: "Couldn't reach the App Store: \(error.localizedDescription)"))
             }
         }
         var entitled = false
@@ -85,10 +85,10 @@ final class StoreManager {
 
     private func submit(_ verification: VerificationResult<Transaction>) async throws -> EntitlementResponse {
         guard case .verified(let transaction) = verification else {
-            throw StoreError(message: "The App Store couldn't verify this purchase.")
+            throw StoreError(message: String(localized: "The App Store couldn't verify this purchase."))
         }
         guard isLoggedIn() else {
-            throw StoreError(message: "Log in to activate your subscription.")
+            throw StoreError(message: String(localized: "Log in to activate your subscription."))
         }
 
         do {

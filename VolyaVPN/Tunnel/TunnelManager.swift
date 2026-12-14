@@ -9,16 +9,24 @@ enum VpnState {
 
 struct ExitUnreachableError: LocalizedError {
     let serverName: String
-    var errorDescription: String? { "This location isn't carrying traffic from your network right now." }
+    var errorDescription: String? { String(localized: "This location isn't carrying traffic from your network right now.") }
 }
 
 struct TunnelConnectError: LocalizedError {
+    enum Kind {
+        case handshakeTimeout
+        case unsupportedTransport
+        case other
+    }
+
     let message: String
+    var kind: Kind = .other
+    var detail: String?
     var errorDescription: String? { message }
 }
 
 struct VpnPermissionDeniedError: LocalizedError {
-    var errorDescription: String? { "Allow VolyaVPN to add a VPN configuration to connect." }
+    var errorDescription: String? { String(localized: "Allow VolyaVPN to add a VPN configuration to connect.") }
 }
 
 @MainActor
@@ -49,7 +57,11 @@ final class TunnelManager: ObservableObject {
 
         do {
             if session.transport?.isWss == true {
-                throw TunnelConnectError(message: "This location needs a transport that isn't supported on iOS yet. Try a different location.")
+                throw TunnelConnectError(
+                    message: String(localized: "This location needs a transport that isn't supported on iOS yet. Try a different location."),
+                    kind: .unsupportedTransport,
+                    detail: "wss transport is not supported on iOS"
+                )
             }
             let spec = TunnelSpec(session: session, privateKey: privateKey, serverName: serverName)
             let manager = try await install(spec)
@@ -57,7 +69,7 @@ final class TunnelManager: ObservableObject {
             do {
                 try manager.connection.startVPNTunnel()
             } catch {
-                throw TunnelConnectError(message: "Couldn't start the VPN: \(error.localizedDescription)")
+                throw TunnelConnectError(message: String(localized: "Couldn't start the VPN: \(error.localizedDescription)"))
             }
 
             let status = await waitForOutcome(of: manager.connection)
@@ -117,7 +129,7 @@ final class TunnelManager: ObservableObject {
         } catch let error as NEVPNError where error.code == .configurationReadWriteFailed {
             throw VpnPermissionDeniedError()
         } catch {
-            throw TunnelConnectError(message: "Couldn't save the VPN configuration: \(error.localizedDescription)")
+            throw TunnelConnectError(message: String(localized: "Couldn't save the VPN configuration: \(error.localizedDescription)"))
         }
 
         attach(manager)
@@ -193,10 +205,21 @@ final class TunnelManager: ObservableObject {
                 continuation.resume(returning: error)
             }
         }
-        if let lastError, let failure = TunnelFailure(error: lastError) {
-            return TunnelConnectError(message: failure.message)
+        guard let lastError else {
+            return TunnelConnectError(
+                message: TunnelFailure.handshakeTimeout.message,
+                kind: .handshakeTimeout,
+                detail: "no disconnect error from the extension, status \(connection.status.rawValue)"
+            )
         }
-        return TunnelConnectError(message: TunnelFailure.handshakeTimeout.message)
+        guard let failure = TunnelFailure(error: lastError) else {
+            return TunnelConnectError(message: TunnelFailure.adapterFailed.message, detail: ConnectReporter.describe(lastError))
+        }
+        return TunnelConnectError(
+            message: failure.message,
+            kind: failure == .handshakeTimeout ? .handshakeTimeout : .other,
+            detail: "extension: \(failure)"
+        )
     }
 
     private static func isOurs(_ manager: NETunnelProviderManager) -> Bool {

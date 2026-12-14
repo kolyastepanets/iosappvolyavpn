@@ -22,10 +22,15 @@ Fill `Config/Local.xcconfig` (created by bootstrap, gitignored):
 |---|---|
 | `DEVELOPMENT_TEAM` | Apple team ID |
 | `GOOGLE_IOS_CLIENT_ID_PREFIX` | iOS OAuth client ID **without** `.apps.googleusercontent.com` |
-| `API_BASE_URL` | optional override, e.g. `http:/$()/192.168.1.20:4000` for a LAN backend |
+| `API_BASE_URLS` | optional override, e.g. `http:/$()/192.168.1.20:4000` for a LAN backend |
 
-Default `API_BASE_URL` is `https://volyavpn.com` for both Debug and Release: the tunnel only
-runs on a real device, so an emulator-style localhost backend is useless here.
+`API_BASE_URLS` is a space-separated list tried in order, as on Android. Default:
+`https://feed.littleplanespotter.com https://volyavpn.com` (the neutral Cloudflare front first,
+for networks that block volyavpn.com by category). The client moves to the next host on a network
+error or a Cloudflare challenge (`cf-mitigated`) and sticks to the host that answered; the
+`net_check` probe uses that host too.
+
+Adding or removing source files or `.lproj` folders needs `xcodegen generate` (or `scripts/bootstrap.sh`).
 
 The `WireGuardGoBridgeiOS` target runs `scripts/build-wireguard-go-bridge.sh`. For a device it
 puts Homebrew on `PATH` (Xcode's GUI environment doesn't have it) and runs `make` in
@@ -41,7 +46,7 @@ doesn't work in the Simulator anyway).
 | `VolyaVPN` | `com.volyavpn.app` | app; entitlements: Network Extensions (packet-tunnel), Sign in with Apple |
 | `PacketTunnel` | `com.volyavpn.app.PacketTunnel` | `NEPacketTunnelProvider` + `WireGuardAdapter` |
 | `WireGuardGoBridgeiOS` | — | builds `libwg-go.a` |
-| `VolyaVPNTests` | — | unit tests for DTO decoding, error parsing, tunnel spec, handshake parsing |
+| `VolyaVPNTests` | — | unit tests for DTO decoding, error parsing, tunnel spec, handshake parsing, API host failover, connect reports |
 
 Change `APP_BUNDLE_ID` in `Config/Base.xcconfig` if `com.volyavpn.app` isn't available in the
 Apple account; the backend must then get the same value in `APPLE_BUNDLE_ID`, and the
@@ -57,7 +62,11 @@ App Store product IDs (`AppConfig.appStoreProductIDs`, backend `PlanCatalog`) mu
 4. The app downloads 64 KB of `/api/v1/net_check` through the tunnel within 10 s; a throttled
    exit is torn down and the user is offered a Ukraine location instead.
 
-`transport: wss` sessions are refused on iOS (no wstunnel client; iOS can't exec binaries).
+`transport: wss` sessions are refused on iOS (no wstunnel client; iOS can't exec binaries); an
+`auto` server is used over UDP only.
+
+After every connect that got a `vpn_session` the app sends `POST /api/v1/connect_reports`
+(`platform: "ios"`, outcome, network type measured before the tunnel comes up, attempts = 1).
 
 ## Billing
 
@@ -71,6 +80,15 @@ the backend verifies the Apple signature chain and upserts the subscription. Tra
 only after the backend answers. `Transaction.updates` is observed from launch; the paywall silently
 re-submits current entitlements on open, and has explicit "Restore purchases" and "Refresh status"
 (web/Stripe subscribers).
+
+## Free plan, privacy notice, languages
+
+- `/api/v1/me` → `plan: "free"` with `{used_bytes, cap_bytes}`: Home shows the monthly usage and
+  "Go Premium — no limits"; Profile shows "Free plan".
+- First launch shows a data-collection notice before sign-in (App Review guideline 5.4); the
+  answer is kept in `UserDefaults` (`privacy_notice_accepted_v1`).
+- UI in English, Ukrainian and Russian (`VolyaVPN/Resources/{uk,ru}.lproj/Localizable.strings`,
+  English is the key). The API gets `Accept-Language` with the app's resolved language.
 
 ## One-time setup
 
@@ -86,7 +104,9 @@ re-submits current entitlements on open, and has explicit "Restore purchases" an
 `GOOGLE_IOS_CLIENT_ID_PREFIX`.
 
 **Backend env:** `GOOGLE_IOS_CLIENT_ID` (full iOS client ID), `APPLE_BUNDLE_ID` (optional, default
-`com.volyavpn.app`). Run the `add_app_store_to_subscriptions` migration.
+`com.volyavpn.app`). For Sign in with Apple token revocation on account deletion:
+`APPLE_TEAM_ID`, `APPLE_SIGN_IN_KEY_ID`, `APPLE_SIGN_IN_PRIVATE_KEY` (path to the `.p8` or its PEM).
+Without them sign-in works, but deleted accounts keep their Apple authorization.
 
 ## Differences from Android
 

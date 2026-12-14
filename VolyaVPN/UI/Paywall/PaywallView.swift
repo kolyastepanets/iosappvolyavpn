@@ -15,7 +15,7 @@ struct PaywallView: View {
                 Text("Go Premium")
                     .font(.system(size: 22, weight: .bold))
                     .padding(.top, 16)
-                Text("An active subscription is required to connect. Choose a plan to unlock unlimited access.")
+                Text("Unlimited traffic on up to 5 devices, all locations.")
                     .font(.subheadline)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Color.volyaOnSurface.opacity(0.7))

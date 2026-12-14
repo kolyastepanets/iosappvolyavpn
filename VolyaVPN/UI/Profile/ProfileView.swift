@@ -69,9 +69,9 @@ struct ProfileView: View {
     }
 
     private var deleteMessage: String {
-        var message = "Your account and all associated data will be permanently deleted. This can't be undone."
+        var message = String(localized: "Your account and all associated data will be permanently deleted. This can't be undone.")
         if viewModel.subscription?.provider == SubscriptionDTO.appStoreProvider && viewModel.subscribed == true {
-            message += " Deleting your account doesn't cancel your App Store subscription — cancel it in your App Store account settings."
+            message += " " + String(localized: "Deleting your account doesn't cancel your App Store subscription — cancel it in your App Store account settings.")
         }
         return message
     }
@@ -94,7 +94,7 @@ struct ProfileView: View {
                         .foregroundStyle(Color.volyaConnected)
                 }
 
-                if let plan = viewModel.subscription?.planKey {
+                if let plan = viewModel.subscription?.planName {
                     Text("Plan: \(plan)")
                         .font(.subheadline)
                         .foregroundStyle(Color.volyaOnSurface.opacity(0.8))
@@ -103,20 +103,28 @@ struct ProfileView: View {
 
                 if let subscription = viewModel.subscription, let end = subscription.currentPeriodEnd {
                     let date = ProfileViewModel.formattedDate(end)
-                    Text(subscription.cancelAtPeriodEnd ? "Cancels \(date)" : "Renews \(date)")
+                    Text(subscription.cancelAtPeriodEnd ? "Cancels \(date)" as LocalizedStringKey : "Renews \(date)")
                         .font(.subheadline)
                         .foregroundStyle(Color.volyaOnSurface.opacity(0.8))
                         .padding(.top, 4)
                 }
 
                 if let subscription = viewModel.subscription, subscription.provider == SubscriptionDTO.appStoreProvider {
-                    Button(subscription.cancelAtPeriodEnd ? "Manage subscription" : "Cancel subscription") {
+                    Button(subscription.cancelAtPeriodEnd ? "Manage subscription" as LocalizedStringKey : "Cancel subscription") {
                         Task { await showManageSubscriptions() }
                     }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(subscription.cancelAtPeriodEnd ? Color.volyaPrimary : Color.volyaDisconnected)
                     .padding(.top, 12)
                 }
+            } else if let usage = viewModel.freeUsage {
+                Text("Free plan")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Color.volyaPrimary)
+                Text("\(Gigabytes.format(usage.usedBytes)) of \(Gigabytes.format(usage.capBytes)) GB used this month")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.volyaOnSurface.opacity(0.8))
+                    .padding(.top, 4)
             } else {
                 Text("No active subscription")
                     .font(.system(size: 17, weight: .medium))
@@ -134,7 +142,7 @@ struct ProfileView: View {
             try await AppStore.showManageSubscriptions(in: scene)
             viewModel.load()
         } catch {
-            viewModel.error = "Couldn't open subscription settings"
+            viewModel.error = String(localized: "Couldn't open subscription settings")
         }
     }
 }

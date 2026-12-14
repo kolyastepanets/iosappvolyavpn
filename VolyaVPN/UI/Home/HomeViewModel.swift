@@ -13,6 +13,7 @@ final class HomeViewModel: ObservableObject {
     @Published private(set) var isLoadingServers = false
     @Published private(set) var isConnecting = false
     @Published private(set) var isSubscribed: Bool?
+    @Published private(set) var freeUsage: FreeUsageDTO?
     @Published var showServerError = false
     @Published var error: String?
     @Published var connectionSuggestion: ConnectionSuggestion?
@@ -43,7 +44,7 @@ final class HomeViewModel: ObservableObject {
                     ?? loaded.first { $0.name == tunnel.connectedServer }
                     ?? loaded.first
             } catch {
-                self.error = "Failed to load servers: \(error.localizedDescription)"
+                self.error = String(localized: "Failed to load servers: \(error.localizedDescription)")
             }
         }
     }
@@ -52,12 +53,17 @@ final class HomeViewModel: ObservableObject {
         Task {
             if let entitlement = try? await app.api.me() {
                 isSubscribed = entitlement.subscribed
+                freeUsage = entitlement.freeUsage
             }
         }
     }
 
     func server(named name: String) -> ServerDTO? {
         servers.first { $0.name == name }
+    }
+
+    func displayName(ofServerNamed name: String) -> String {
+        server(named: name)?.displayName ?? name
     }
 
     func select(_ server: ServerDTO) {
@@ -84,7 +90,7 @@ final class HomeViewModel: ObservableObject {
         }
         guard let server = selectedServer else {
             showServerError = true
-            error = "Please select a server first"
+            error = String(localized: "Please select a server first")
             return
         }
 
@@ -99,14 +105,10 @@ final class HomeViewModel: ObservableObject {
                     deviceName: DeviceInfo.deviceName(publicKey: publicKey),
                     devicePublicKey: publicKey
                 )
-                try await tunnel.connect(
-                    session: response.vpnSession,
-                    serverName: server.name,
-                    privateKey: app.wgKeyStore.privateKeyBase64
-                )
+                try await connectTunnel(response.vpnSession, to: server)
             } catch let failure as ExitUnreachableError {
                 connectionSuggestion = ConnectionSuggestion(
-                    failedServerName: failure.serverName,
+                    failedServerName: displayName(ofServerNamed: failure.serverName),
                     alternative: alternative(to: server)
                 )
             } catch let apiError as APIError {
@@ -117,13 +119,38 @@ final class HomeViewModel: ObservableObject {
                 case .http(401, _):
                     break
                 case .http(let status, let message):
-                    error = message ?? "Failed to create VPN session (\(status))"
+                    error = message ?? String(localized: "Failed to create VPN session (\(status))")
                 default:
-                    error = "Failed to create VPN session: \(apiError.localizedDescription)"
+                    error = String(localized: "Failed to create VPN session: \(apiError.localizedDescription)")
                 }
             } catch {
                 self.error = error.localizedDescription
             }
+        }
+    }
+
+    private func connectTunnel(_ session: VpnSessionDTO, to server: ServerDTO) async throws {
+        let reporter = app.connectReporter
+        let pending = reporter.begin(peerId: session.peerId)
+        do {
+            try await tunnel.connect(session: session, serverName: server.name, privateKey: app.wgKeyStore.privateKeyBase64)
+            reporter.finish(pending, outcome: .connected, transport: "direct", attempts: 1)
+        } catch let failure as ExitUnreachableError {
+            reporter.finish(pending, outcome: .exitUnreachable, transport: "direct", attempts: 1)
+            throw failure
+        } catch let failure as TunnelConnectError {
+            switch failure.kind {
+            case .handshakeTimeout:
+                reporter.finish(pending, outcome: .handshakeTimeout, transport: "direct", attempts: 1, errorMessage: failure.detail)
+            case .unsupportedTransport:
+                reporter.finish(pending, outcome: .tunnelError, transport: nil, attempts: 0, errorMessage: failure.detail)
+            case .other:
+                reporter.finish(pending, outcome: .tunnelError, transport: "direct", attempts: 1, errorMessage: failure.detail ?? failure.message)
+            }
+            throw failure
+        } catch {
+            reporter.finish(pending, outcome: .tunnelError, transport: "direct", attempts: 1, errorMessage: ConnectReporter.describe(error))
+            throw error
         }
     }
 

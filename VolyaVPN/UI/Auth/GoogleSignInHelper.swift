@@ -10,17 +10,17 @@ enum GoogleSignInHelper {
     @MainActor
     static func idToken() async throws -> String? {
         guard let clientID = AppConfig.googleClientID else {
-            throw Failure(message: "Google Sign-In isn't configured for this build (GOOGLE_IOS_CLIENT_ID_PREFIX is empty)")
+            throw Failure(message: String(localized: "Google Sign-In isn't configured for this build"))
         }
         guard let presenter = topViewController() else {
-            throw Failure(message: "Google sign in failed: no window to present from")
+            throw Failure(message: String(localized: "Google sign in failed: no window to present from"))
         }
 
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
         do {
             let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
             guard let token = result.user.idToken?.tokenString else {
-                throw Failure(message: "Google sign in failed: no ID token returned")
+                throw Failure(message: String(localized: "Google sign in failed: no ID token returned"))
             }
             return token
         } catch let error as GIDSignInError where error.code == .canceled {
@@ -28,7 +28,7 @@ enum GoogleSignInHelper {
         } catch let error as Failure {
             throw error
         } catch {
-            throw Failure(message: "Google sign in failed: \(error.localizedDescription)")
+            throw Failure(message: String(localized: "Google sign in failed: \(error.localizedDescription)"))
         }
     }
 

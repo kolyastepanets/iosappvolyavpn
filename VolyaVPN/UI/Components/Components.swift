@@ -36,7 +36,7 @@ extension AppHeader where Trailing == EmptyView {
 
 struct HeaderIconButton: View {
     let systemName: String
-    let label: String
+    let label: LocalizedStringKey
     let action: () -> Void
 
     var body: some View {
@@ -132,7 +132,7 @@ struct OutlinedButtonStyle: ButtonStyle {
 }
 
 struct OutlinedField: View {
-    let title: String
+    let title: LocalizedStringKey
     @Binding var text: String
     var isSecure = false
     var contentType: UITextContentType?
@@ -231,5 +231,19 @@ struct CenteredScrollView<Content: View>: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
+    }
+}
+
+enum Gigabytes {
+    static let bytesPerGigabyte = 1_073_741_824.0
+
+    static func format(_ bytes: Int64, locale: Locale = .current) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = 1
+        formatter.usesGroupingSeparator = false
+        return formatter.string(from: NSNumber(value: Double(bytes) / bytesPerGigabyte)) ?? "0"
     }
 }

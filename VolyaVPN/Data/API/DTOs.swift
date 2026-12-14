@@ -16,13 +16,30 @@ struct ServerDTO: Decodable, Identifiable, Hashable {
     let name: String
 
     var isUkraine: Bool { country.caseInsensitiveCompare("ukraine") == .orderedSame }
+
+    var displayName: String {
+        switch name {
+        case "Ukraine": return String(localized: "Ukraine")
+        case "USA": return String(localized: "USA")
+        default: return name
+        }
+    }
 }
 
 struct EntitlementResponse: Decodable {
     let subscribed: Bool
     let planKey: String?
+    let plan: String?
+    let free: FreeUsageDTO?
     let subscription: SubscriptionDTO?
     let user: UserDTO?
+
+    var freeUsage: FreeUsageDTO? { plan == "free" ? free : nil }
+}
+
+struct FreeUsageDTO: Decodable, Equatable {
+    let usedBytes: Int64
+    let capBytes: Int64
 }
 
 struct SubscriptionDTO: Decodable, Equatable {
@@ -33,6 +50,18 @@ struct SubscriptionDTO: Decodable, Equatable {
     let cancelAtPeriodEnd: Bool
 
     static let appStoreProvider = "app_store"
+
+    var planName: String? {
+        guard let planKey else { return nil }
+        switch planKey {
+        case "monthly": return String(localized: "Monthly")
+        case "annual": return String(localized: "Annual")
+        case "two_year": return String(localized: "2-Year")
+        case "day_pass": return String(localized: "1-Day Pass")
+        case "trial": return String(localized: "Trial")
+        default: return planKey.prefix(1).uppercased() + planKey.dropFirst()
+        }
+    }
 }
 
 struct VpnSessionResponse: Decodable {
@@ -156,6 +185,11 @@ struct IdTokenRequest: Encodable {
     let idToken: String
 }
 
+struct AppleAuthRequest: Encodable {
+    let idToken: String
+    let authorizationCode: String?
+}
+
 struct VpnSessionRequest: Encodable {
     let serverId: Int
     let deviceName: String
@@ -165,4 +199,20 @@ struct VpnSessionRequest: Encodable {
 struct AppStorePurchaseRequest: Encodable {
     let signedTransaction: String
     let signedRenewalInfo: String?
+}
+
+struct ConnectReportRequest: Encodable {
+    let connectReport: ConnectReportDTO
+}
+
+struct ConnectReportDTO: Encodable, Equatable {
+    let peerId: Int
+    let outcome: String
+    let transport: String?
+    let attempts: Int
+    let durationMs: Int
+    let networkType: String
+    let errorMessage: String?
+    let appVersion: String
+    let platform: String
 }
