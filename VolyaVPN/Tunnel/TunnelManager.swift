@@ -15,7 +15,6 @@ struct ExitUnreachableError: LocalizedError {
 struct TunnelConnectError: LocalizedError {
     enum Kind {
         case handshakeTimeout
-        case unsupportedTransport
         case other
     }
 
@@ -33,6 +32,7 @@ struct VpnPermissionDeniedError: LocalizedError {
 final class TunnelManager: ObservableObject {
     @Published private(set) var state: VpnState = .disconnected
     @Published private(set) var connectedServer: String?
+    private(set) var lastConnectStats = ConnectStats(transport: ConnectRoute.direct.transportName, attempts: 0)
 
     private let healthProbe: TunnelHealthProbe
     private var manager: NETunnelProviderManager?
@@ -55,33 +55,38 @@ final class TunnelManager: ObservableObject {
         state = .connecting
         defer { isConnectFlowActive = false }
 
+        let routes = ConnectPlan.routes(for: session)
+        lastConnectStats = ConnectStats(transport: routes[0].transportName, attempts: 0)
+
         do {
-            if session.transport?.isWss == true {
-                throw TunnelConnectError(
-                    message: String(localized: "This location needs a transport that isn't supported on iOS yet. Try a different location."),
-                    kind: .unsupportedTransport,
-                    detail: "wss transport is not supported on iOS"
-                )
-            }
-            let spec = TunnelSpec(session: session, privateKey: privateKey, serverName: serverName)
-            let manager = try await install(spec)
-
-            do {
-                try manager.connection.startVPNTunnel()
-            } catch {
-                throw TunnelConnectError(message: String(localized: "Couldn't start the VPN: \(error.localizedDescription)"))
-            }
-
-            let status = await waitForOutcome(of: manager.connection)
-            guard status == .connected else {
-                if manager.connection.status != .disconnected && manager.connection.status != .invalid {
-                    await stop(manager)
+            var lastFailure: TunnelConnectError?
+            for (index, route) in routes.enumerated() {
+                if index > 0 {
+                    try await pauseBeforeRetry()
                 }
-                throw await connectFailure(for: manager.connection)
+                lastConnectStats = ConnectStats(transport: route.transportName, attempts: index + 1)
+                do {
+                    try await attempt(
+                        route,
+                        session: session,
+                        serverName: serverName,
+                        privateKey: privateKey,
+                        timeout: ConnectPlan.timeout(routes: routes, index: index)
+                    )
+                    lastFailure = nil
+                    break
+                } catch let failure as TunnelConnectError where failure.kind == .handshakeTimeout || route.isFallback {
+                    lastFailure = failure
+                }
+            }
+            if let lastFailure {
+                throw lastFailure
             }
 
             guard await healthProbe.isExitUsable() else {
-                await stop(manager)
+                if let manager {
+                    await stop(manager)
+                }
                 throw ExitUnreachableError(serverName: serverName)
             }
 
@@ -92,6 +97,48 @@ final class TunnelManager: ObservableObject {
             state = .disconnected
             throw error
         }
+    }
+
+    private func attempt(
+        _ route: ConnectRoute,
+        session: VpnSessionDTO,
+        serverName: String,
+        privateKey: String,
+        timeout: TimeInterval
+    ) async throws {
+        let spec = TunnelSpec(
+            session: session,
+            privateKey: privateKey,
+            serverName: serverName,
+            endpoint: route.endpointOverride,
+            wss: route.wssTransport,
+            handshakeTimeout: timeout
+        )
+        let manager = try await install(spec)
+
+        do {
+            try manager.connection.startVPNTunnel()
+        } catch {
+            throw TunnelConnectError(
+                message: String(localized: "Couldn't start the VPN: \(error.localizedDescription)"),
+                detail: ConnectReporter.describe(error)
+            )
+        }
+
+        let status = await waitForOutcome(of: manager.connection, timeout: timeout + Self.extensionStartAllowance)
+        guard status == .connected else {
+            if manager.connection.status != .disconnected && manager.connection.status != .invalid {
+                await stop(manager)
+            }
+            throw await connectFailure(for: manager.connection)
+        }
+    }
+
+    private func pauseBeforeRetry() async throws {
+        if let manager, manager.connection.status != .disconnected, manager.connection.status != .invalid {
+            await stop(manager)
+        }
+        try await Task.sleep(nanoseconds: Self.retryPauseNanoseconds)
     }
 
     func disconnect() async {
@@ -117,7 +164,7 @@ final class TunnelManager: ObservableObject {
 
         let proto = NETunnelProviderProtocol()
         proto.providerBundleIdentifier = AppConfig.tunnelBundleIdentifier
-        proto.serverAddress = spec.endpoint
+        proto.serverAddress = spec.wss?.host ?? spec.endpoint
         proto.providerConfiguration = try spec.providerConfiguration()
         manager.protocolConfiguration = proto
         manager.localizedDescription = AppConfig.tunnelDescription
@@ -169,10 +216,10 @@ final class TunnelManager: ObservableObject {
         }
     }
 
-    private func waitForOutcome(of connection: NEVPNConnection) async -> NEVPNStatus {
+    private func waitForOutcome(of connection: NEVPNConnection, timeout: TimeInterval) async -> NEVPNStatus {
         let started = Date()
         var sawProgress = false
-        while Date().timeIntervalSince(started) < 30 {
+        while Date().timeIntervalSince(started) < timeout {
             let status = connection.status
             switch status {
             case .connected:
@@ -221,6 +268,9 @@ final class TunnelManager: ObservableObject {
             detail: "extension: \(failure)"
         )
     }
+
+    private static let extensionStartAllowance: TimeInterval = 18
+    private static let retryPauseNanoseconds: UInt64 = 1_000_000_000
 
     private static func isOurs(_ manager: NETunnelProviderManager) -> Bool {
         (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == AppConfig.tunnelBundleIdentifier

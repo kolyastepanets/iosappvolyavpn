@@ -1,6 +1,14 @@
 import Foundation
 
 struct TunnelSpec: Codable, Equatable {
+    struct Wss: Codable, Equatable {
+        var host: String
+        var port: Int
+        var path: String
+        var localPort: Int
+        var remotePort: Int
+    }
+
     struct Obfuscation: Codable, Equatable {
         var jc: Int
         var jmin: Int
@@ -23,6 +31,8 @@ struct TunnelSpec: Codable, Equatable {
     var endpoint: String
     var allowedIPs: [String]
     var persistentKeepalive: Int
+    var handshakeTimeout: Double?
+    var wss: Wss?
 
     static let providerConfigurationKey = "tunnelSpec"
 
@@ -40,7 +50,9 @@ struct TunnelSpec: Codable, Equatable {
         peerPublicKey: String,
         endpoint: String,
         allowedIPs: [String],
-        persistentKeepalive: Int
+        persistentKeepalive: Int,
+        handshakeTimeout: Double? = nil,
+        wss: Wss? = nil
     ) {
         self.serverName = serverName
         self.privateKey = privateKey
@@ -52,6 +64,8 @@ struct TunnelSpec: Codable, Equatable {
         self.endpoint = endpoint
         self.allowedIPs = allowedIPs
         self.persistentKeepalive = persistentKeepalive
+        self.handshakeTimeout = handshakeTimeout
+        self.wss = wss
     }
 
     init?(providerConfiguration: [String: Any]?) {

@@ -306,3 +306,144 @@ final class DurationTextTests: XCTestCase {
         XCTAssertEqual(PaywallViewModel.durationText(3, .month, locale: locale), "3 months")
     }
 }
+
+final class ConnectPlanTests: XCTestCase {
+    private func session(_ extra: String = "") throws -> VpnSessionDTO {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(VpnSessionResponse.self, from: Data("""
+        {"vpn_session":{"peer_id":1,
+          "interface":{"address":"10.8.0.2/32","dns":"1.1.1.1","mtu":1200,"amnezia":false},
+          "peer":{"public_key":"cGVlcg==","endpoint":"173.242.60.229:41642","allowed_ips":"0.0.0.0/0","persistent_keepalive":25}
+          \(extra)}}
+        """.utf8)).vpnSession
+    }
+
+    private let relay = ConnectRoute.relay(endpoint: "185.200.84.45:41642")
+
+    func testWithoutRelayRetriesDirectThreeTimes() throws {
+        let routes = ConnectPlan.routes(for: try session())
+        XCTAssertEqual(routes, [.direct, .direct, .direct])
+        XCTAssertEqual(routes.indices.map { ConnectPlan.timeout(routes: routes, index: $0) }, [12, 12, 12])
+    }
+
+    func testRelayIsTriedAfterAShortDirectAttempt() throws {
+        let routes = ConnectPlan.routes(for: try session(#", "relay_endpoint": "185.200.84.45:41642""#))
+        XCTAssertEqual(routes, [.direct, relay, .direct])
+        XCTAssertEqual(routes.indices.map { ConnectPlan.timeout(routes: routes, index: $0) }, [7, 12, 12])
+        XCTAssertEqual(routes.map(\.transportName), ["direct", "relay", "direct"])
+    }
+
+    func testRelayFirstStartsWithTheRelay() throws {
+        let routes = ConnectPlan.routes(for: try session(#", "relay_endpoint": "185.200.84.45:41642", "relay_first": true"#))
+        XCTAssertEqual(routes, [relay, .direct])
+        XCTAssertEqual(routes.indices.map { ConnectPlan.timeout(routes: routes, index: $0) }, [12, 12])
+    }
+
+    func testBlankRelayAndRelayFirstAloneAreIgnored() throws {
+        XCTAssertEqual(ConnectPlan.routes(for: try session(#", "relay_endpoint": " ""#)), [.direct, .direct, .direct])
+        XCTAssertEqual(ConnectPlan.routes(for: try session(#", "relay_first": true"#)), [.direct, .direct, .direct])
+    }
+
+    func testRelayRouteOverridesTheEndpointAndCarriesTheTimeout() throws {
+        let spec = TunnelSpec(
+            session: try session(), privateKey: "key", serverName: "Ukraine",
+            endpoint: relay.endpointOverride, handshakeTimeout: 7
+        )
+        XCTAssertEqual(spec.endpoint, "185.200.84.45:41642")
+        XCTAssertEqual(spec.handshakeTimeout, 7)
+        XCTAssertEqual(TunnelSpec(providerConfiguration: try spec.providerConfiguration()), spec)
+        XCTAssertEqual(TunnelSpec(session: try session(), privateKey: "key", serverName: "Ukraine").endpoint, "173.242.60.229:41642")
+    }
+
+    func testConfigsSavedByOlderBuildsStillDecode() throws {
+        let legacy = #"{"serverName":"Ukraine","privateKey":"key","addresses":["10.8.0.2/32"],"dns":["1.1.1.1"],"mtu":1200,"peerPublicKey":"cGVlcg==","endpoint":"173.242.60.229:41642","allowedIPs":["0.0.0.0/0"],"persistentKeepalive":25}"#
+        let spec = try XCTUnwrap(TunnelSpec(providerConfiguration: [TunnelSpec.providerConfigurationKey: Data(legacy.utf8)]))
+        XCTAssertNil(spec.handshakeTimeout)
+        XCTAssertEqual(spec.serverName, "Ukraine")
+    }
+}
+
+final class WssRouteTests: XCTestCase {
+    private func session(_ extra: String = "") throws -> VpnSessionDTO {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(VpnSessionResponse.self, from: Data("""
+        {"vpn_session":{"peer_id":1,
+          "interface":{"address":"10.8.0.2/32","dns":"1.1.1.1","mtu":1200,"amnezia":false},
+          "peer":{"public_key":"cGVlcg==","endpoint":"173.242.60.229:41642","allowed_ips":"0.0.0.0/0","persistent_keepalive":25}
+          \(extra)}}
+        """.utf8)).vpnSession
+    }
+
+    private let wssJSON = #""type":"wss","host":"media.littleplanespotter.com","port":443,"path":"s3cretpath","local_port":51820,"remote_port":41642"#
+
+    private func wss(_ s: VpnSessionDTO, fallback: Bool) -> ConnectRoute {
+        .wss(fallback ? s.fallbackTransport! : s.transport!, isFallback: fallback)
+    }
+
+    func testParsesFallbackTransportWithRemotePort() throws {
+        let s = try session(", \"fallback_transport\": {\(wssJSON)}, \"fallback_first\": true")
+        XCTAssertEqual(s.fallbackTransport?.remotePort, 41642)
+        XCTAssertEqual(s.fallbackTransport?.isWss, true)
+        XCTAssertEqual(s.fallbackFirst, true)
+    }
+
+    func testAutoServerWithoutRelayTriesDirectThenWss() throws {
+        let s = try session(", \"fallback_transport\": {\(wssJSON)}")
+        XCTAssertEqual(ConnectPlan.routes(for: s), [.direct, wss(s, fallback: true)])
+    }
+
+    func testFallbackFirstStartsWithWss() throws {
+        let s = try session(", \"fallback_transport\": {\(wssJSON)}, \"fallback_first\": true")
+        XCTAssertEqual(ConnectPlan.routes(for: s), [wss(s, fallback: true), .direct])
+    }
+
+    func testAutoServerWithRelayTriesDirectRelayThenWss() throws {
+        let s = try session(", \"fallback_transport\": {\(wssJSON)}, \"relay_endpoint\": \"185.200.84.45:41642\"")
+        let routes = ConnectPlan.routes(for: s)
+        XCTAssertEqual(routes, [.direct, .relay(endpoint: "185.200.84.45:41642"), wss(s, fallback: true)])
+        XCTAssertEqual(routes.indices.map { ConnectPlan.timeout(routes: routes, index: $0) }, [7, 12, 12])
+        XCTAssertEqual(routes.map(\.transportName), ["direct", "relay", "wss"])
+    }
+
+    func testForcedWssServerGetsTwoWssAttempts() throws {
+        let s = try session(", \"transport\": {\(wssJSON)}, \"relay_endpoint\": \"185.200.84.45:41642\"")
+        XCTAssertEqual(ConnectPlan.routes(for: s), [wss(s, fallback: false), wss(s, fallback: false)])
+    }
+
+    func testWssSpecPointsWireGuardAtTheLocalBridge() throws {
+        let s = try session(", \"fallback_transport\": {\(wssJSON)}")
+        let spec = TunnelSpec(session: s, privateKey: "key", serverName: "Ukraine", wss: s.fallbackTransport, handshakeTimeout: 12)
+        XCTAssertEqual(spec.endpoint, "127.0.0.1:51820")
+        XCTAssertEqual(spec.wss, TunnelSpec.Wss(host: "media.littleplanespotter.com", port: 443, path: "s3cretpath", localPort: 51820, remotePort: 41642))
+        XCTAssertEqual(TunnelSpec(providerConfiguration: try spec.providerConfiguration()), spec)
+    }
+
+    func testTokenCarriesTheUdpDestinationLikeWstunnel() throws {
+        let id = UUID(uuidString: "6F9619FF-8B86-D011-B42D-00C04FC964FF")!
+        let parts = WstunnelToken.udp(remotePort: 41642, id: id).split(separator: ".").map(String.init)
+        XCTAssertEqual(parts.count, 3)
+
+        func json(_ part: String) throws -> [String: Any] {
+            var base64 = part.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+            let data = try XCTUnwrap(Data(base64Encoded: base64))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        }
+
+        XCTAssertEqual(try json(parts[0])["alg"] as? String, "HS256")
+        let payload = try json(parts[1])
+        XCTAssertEqual(payload["id"] as? String, "6f9619ff-8b86-d011-b42d-00c04fc964ff")
+        XCTAssertEqual(payload["r"] as? String, "127.0.0.1")
+        XCTAssertEqual(payload["rp"] as? Int, 41642)
+        let udp = try XCTUnwrap((payload["p"] as? [String: Any])?["Udp"] as? [String: Any])
+        XCTAssertTrue(udp["timeout"] is NSNull)
+        XCTAssertFalse(parts[2].isEmpty)
+    }
+
+    func testUpgradePathMatchesWstunnel() {
+        XCTAssertEqual(WstunnelToken.upgradePath(prefix: "s3cretpath"), "/s3cretpath/events")
+        XCTAssertEqual(WstunnelToken.upgradePath(prefix: "/s3cretpath/"), "/s3cretpath/events")
+    }
+}

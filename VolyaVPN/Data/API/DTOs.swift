@@ -73,6 +73,10 @@ struct VpnSessionDTO: Decodable {
     let interface: InterfaceDTO
     let peer: PeerDTO
     let transport: TransportDTO?
+    let fallbackTransport: TransportDTO?
+    let fallbackFirst: Bool?
+    let relayEndpoint: String?
+    let relayFirst: Bool?
 }
 
 struct InterfaceDTO: Decodable {
@@ -134,17 +138,18 @@ struct AwgDTO: Decodable {
     }
 }
 
-struct TransportDTO: Decodable {
+struct TransportDTO: Decodable, Equatable {
     let type: String
     let host: String
     let port: Int
     let path: String
     let localPort: Int
+    let remotePort: Int
 
     var isWss: Bool { type == "wss" }
 
     private enum CodingKeys: String, CodingKey {
-        case type, host, port, path, localPort
+        case type, host, port, path, localPort, remotePort
     }
 
     init(from decoder: Decoder) throws {
@@ -154,6 +159,7 @@ struct TransportDTO: Decodable {
         port = try container.decodeIfPresent(Int.self, forKey: .port) ?? 443
         path = try container.decodeIfPresent(String.self, forKey: .path) ?? ""
         localPort = try container.decodeIfPresent(Int.self, forKey: .localPort) ?? 51820
+        remotePort = try container.decodeIfPresent(Int.self, forKey: .remotePort) ?? 443
     }
 }
 

@@ -134,22 +134,24 @@ final class HomeViewModel: ObservableObject {
         let pending = reporter.begin(peerId: session.peerId)
         do {
             try await tunnel.connect(session: session, serverName: server.name, privateKey: app.wgKeyStore.privateKeyBase64)
-            reporter.finish(pending, outcome: .connected, transport: "direct", attempts: 1)
+            let stats = tunnel.lastConnectStats
+            reporter.finish(pending, outcome: .connected, transport: stats.transport, attempts: stats.attempts)
         } catch let failure as ExitUnreachableError {
-            reporter.finish(pending, outcome: .exitUnreachable, transport: "direct", attempts: 1)
+            let stats = tunnel.lastConnectStats
+            reporter.finish(pending, outcome: .exitUnreachable, transport: stats.transport, attempts: stats.attempts)
             throw failure
         } catch let failure as TunnelConnectError {
+            let stats = tunnel.lastConnectStats
             switch failure.kind {
             case .handshakeTimeout:
-                reporter.finish(pending, outcome: .handshakeTimeout, transport: "direct", attempts: 1, errorMessage: failure.detail)
-            case .unsupportedTransport:
-                reporter.finish(pending, outcome: .tunnelError, transport: nil, attempts: 0, errorMessage: failure.detail)
+                reporter.finish(pending, outcome: .handshakeTimeout, transport: stats.transport, attempts: stats.attempts, errorMessage: failure.detail)
             case .other:
-                reporter.finish(pending, outcome: .tunnelError, transport: "direct", attempts: 1, errorMessage: failure.detail ?? failure.message)
+                reporter.finish(pending, outcome: .tunnelError, transport: stats.transport, attempts: stats.attempts, errorMessage: failure.detail ?? failure.message)
             }
             throw failure
         } catch {
-            reporter.finish(pending, outcome: .tunnelError, transport: "direct", attempts: 1, errorMessage: ConnectReporter.describe(error))
+            let stats = tunnel.lastConnectStats
+            reporter.finish(pending, outcome: .tunnelError, transport: stats.transport, attempts: stats.attempts, errorMessage: ConnectReporter.describe(error))
             throw error
         }
     }

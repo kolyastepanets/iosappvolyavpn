@@ -1,7 +1,14 @@
 import Foundation
 
 extension TunnelSpec {
-    init(session: VpnSessionDTO, privateKey: String, serverName: String) {
+    init(
+        session: VpnSessionDTO,
+        privateKey: String,
+        serverName: String,
+        endpoint: String? = nil,
+        wss: TransportDTO? = nil,
+        handshakeTimeout: TimeInterval? = nil
+    ) {
         let iface = session.interface
         let awg = iface.awg
         self.init(
@@ -17,9 +24,11 @@ extension TunnelSpec {
                 )
                 : nil,
             peerPublicKey: session.peer.publicKey,
-            endpoint: session.peer.endpoint,
+            endpoint: wss.map { "127.0.0.1:\($0.localPort)" } ?? endpoint ?? session.peer.endpoint,
             allowedIPs: Self.splitList(session.peer.allowedIps),
-            persistentKeepalive: session.peer.persistentKeepalive
+            persistentKeepalive: session.peer.persistentKeepalive,
+            handshakeTimeout: handshakeTimeout,
+            wss: wss.map { Wss(host: $0.host, port: $0.port, path: $0.path, localPort: $0.localPort, remotePort: $0.remotePort) }
         )
     }
 }

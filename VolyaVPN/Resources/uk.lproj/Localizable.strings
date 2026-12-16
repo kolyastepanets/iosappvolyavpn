@@ -103,7 +103,6 @@
 "The VPN configuration is invalid. Please try again." = "Конфігурація VPN недійсна. Спробуйте ще раз.";
 "The websites and apps you use, your DNS queries, or the content of your traffic." = "Сайти й застосунки, якими ви користуєтеся, ваші DNS-запити та вміст вашого трафіку.";
 "This location isn't carrying traffic from your network right now." = "Ця локація зараз не пропускає трафік з вашої мережі.";
-"This location needs a transport that isn't supported on iOS yet. Try a different location." = "Ця локація потребує способу підключення, який iOS поки не підтримує. Спробуйте іншу локацію.";
 "Total traffic per month — to apply plan limits and plan server capacity." = "Загальний обсяг трафіку за місяць — щоб застосовувати ліміти тарифу й планувати потужність серверів.";
 "Trial" = "Пробний період";
 "USA" = "США";

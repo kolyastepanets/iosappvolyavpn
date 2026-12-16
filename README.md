@@ -57,16 +57,28 @@ App Store product IDs (`AppConfig.appStoreProductIDs`, backend `PlanCatalog`) mu
 1. `POST /api/v1/vpn_sessions` with the device's Curve25519 public key (Keychain, stable across reinstalls).
 2. The app writes the session (incl. private key) into the `NETunnelProviderProtocol.providerConfiguration`
    and starts the tunnel. First save shows the system "Add VPN Configurations" prompt.
-3. The extension brings up AmneziaWG and holds `startTunnel` until a handshake completes (12 s),
-   so the system never shows "Connected" for a blackholed tunnel.
+3. The extension brings up AmneziaWG and holds `startTunnel` until a handshake completes, so the
+   system never shows "Connected" for a blackholed tunnel. The wait comes from the saved spec
+   (`handshakeTimeout`, default 12 s).
+   The app runs the same connect plan as Android (`ConnectPlan`): a forced `wss` server gets two WSS
+   attempts; otherwise direct first, then the relay (`relay_endpoint`, after a 7 s direct attempt),
+   then WSS (`fallback_transport` of an `auto` server) or direct again; `relay_first` and
+   `fallback_first` move the route that worked on this network to the front. Each attempt saves the
+   spec with its route, so the working route stays in the iOS VPN configuration.
 4. The app downloads 64 KB of `/api/v1/net_check` through the tunnel within 10 s; a throttled
    exit is torn down and the user is offered a Ukraine location instead.
 
-`transport: wss` sessions are refused on iOS (no wstunnel client; iOS can't exec binaries); an
-`auto` server is used over UDP only.
+WSS without wstunnel: iOS can't exec binaries, so the extension speaks the wstunnel v11 client
+protocol itself (`PacketTunnel/WssBridge.swift`). It listens on UDP `127.0.0.1:<local_port>`, which
+the WireGuard endpoint points at, opens `wss://<host>/<path>/events` with
+`Sec-WebSocket-Protocol: v1, authorization.bearer.<JWT>` (`Shared/WstunnelToken.swift`; the server
+reads the JWT without checking its signature) and carries one UDP datagram per binary WebSocket
+message. The extension's own connections bypass the tunnel. `tmp/wss_handshake_check.sh` in the
+parent folder checks the handshake against production from a Mac.
 
 After every connect that got a `vpn_session` the app sends `POST /api/v1/connect_reports`
-(`platform: "ios"`, outcome, network type measured before the tunnel comes up, attempts = 1).
+(`platform: "ios"`, outcome, the route that was used — `direct`, `relay` or `wss` — the attempt count, and the
+network type measured before the tunnel comes up).
 
 ## Billing
 
