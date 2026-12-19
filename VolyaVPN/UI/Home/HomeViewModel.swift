@@ -133,7 +133,12 @@ final class HomeViewModel: ObservableObject {
         let reporter = app.connectReporter
         let pending = reporter.begin(peerId: session.peerId)
         do {
-            try await tunnel.connect(session: session, serverName: server.name, privateKey: app.wgKeyStore.privateKeyBase64)
+            try await tunnel.connect(
+                session: session,
+                serverName: server.name,
+                serverId: server.id,
+                privateKey: app.wgKeyStore.privateKeyBase64
+            )
             let stats = tunnel.lastConnectStats
             reporter.finish(pending, outcome: .connected, transport: stats.transport, attempts: stats.attempts)
         } catch let failure as ExitUnreachableError {

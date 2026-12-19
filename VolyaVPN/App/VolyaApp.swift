@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct VolyaApp: App {
     @StateObject private var app = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         Theme.configureAppearance()
@@ -17,6 +18,11 @@ struct VolyaApp: App {
                 .task { await app.start() }
                 .onOpenURL { url in
                     GIDSignIn.sharedInstance.handle(url)
+                }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active {
+                        app.tunnel.refreshStatus()
+                    }
                 }
         }
     }

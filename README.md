@@ -43,10 +43,10 @@ doesn't work in the Simulator anyway).
 
 | Target | Bundle ID | Notes |
 |---|---|---|
-| `VolyaVPN` | `com.volyavpn.app` | app; entitlements: Network Extensions (packet-tunnel), Sign in with Apple |
-| `PacketTunnel` | `com.volyavpn.app.PacketTunnel` | `NEPacketTunnelProvider` + `WireGuardAdapter` |
+| `VolyaVPN` | `com.volyavpn.app` | app; entitlements: Network Extensions (packet-tunnel), Sign in with Apple, Keychain group `$(AppIdentifierPrefix)com.volyavpn.app` |
+| `PacketTunnel` | `com.volyavpn.app.PacketTunnel` | `NEPacketTunnelProvider` + `WireGuardAdapter`; same Keychain group, so it reads the app's login token |
 | `WireGuardGoBridgeiOS` | — | builds `libwg-go.a` |
-| `VolyaVPNTests` | — | unit tests for DTO decoding, error parsing, tunnel spec, handshake parsing, API host failover, connect reports |
+| `VolyaVPNTests` | — | unit tests for DTO decoding, error parsing, tunnel spec, handshake parsing, API host failover, connect reports, stall detection and recovery rules |
 
 Change `APP_BUNDLE_ID` in `Config/Base.xcconfig` if `com.volyavpn.app` isn't available in the
 Apple account; the backend must then get the same value in `APPLE_BUNDLE_ID`, and the
@@ -80,6 +80,23 @@ After every connect that got a `vpn_session` the app sends `POST /api/v1/connect
 (`platform: "ios"`, outcome, the route that was used — `direct`, `relay` or `wss` — the attempt count, and the
 network type measured before the tunnel comes up).
 
+## Dead tunnel recovery (parity with Android 1.0.16–1.0.18)
+
+The app is suspended in the background, so this runs in the extension
+(`PacketTunnel/PacketTunnelProvider.swift`, rules in `Shared/StallRecovery.swift`):
+
+- Every 20 s it reads the newest handshake. No handshake for more than 180 s on two checks in a
+  row → it walks the session's route plan again (the app saves it in the spec as `routes`) by
+  swapping the WireGuard endpoint in place (`WireGuardAdapter.update`). While WireGuard has no
+  network (no runtime config), it doesn't count.
+- All routes failed → `GET /api/v1/me` with the app's token from the shared Keychain:
+  subscribed → `POST /api/v1/vpn_sessions` for the same server and walk the new session's routes;
+  not subscribed (free plan taken over by another device, cap reached) or 401 → stop the tunnel,
+  so iOS and the app show Disconnected; API unreachable or 5xx (or no token) → put the old route
+  back and try again in 5 min.
+- Connect reports from these attempts carry `error_message` starting with `auto-reconnect:`.
+- The app re-reads the VPN status when it comes back to the foreground.
+
 ## Billing
 
 StoreKit 2 auto-renewable subscriptions, one group, products:
@@ -99,7 +116,7 @@ re-submits current entitlements on open, and has explicit "Restore purchases" an
   "Go Premium — no limits"; Profile shows "Free plan".
 - First launch shows a data-collection notice before sign-in (App Review guideline 5.4); the
   answer is kept in `UserDefaults` (`privacy_notice_accepted_v1`).
-- UI in English, Ukrainian and Russian (`VolyaVPN/Resources/{uk,ru}.lproj/Localizable.strings`,
+- UI in English, Ukrainian, Russian and German (`VolyaVPN/Resources/{uk,ru,de}.lproj/Localizable.strings`,
   English is the key). The API gets `Accept-Language` with the app's resolved language.
 
 ## One-time setup

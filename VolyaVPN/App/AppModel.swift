@@ -17,7 +17,7 @@ final class AppModel: ObservableObject {
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
-        let keychain = Keychain(service: Bundle.main.bundleIdentifier ?? "com.volyavpn.app")
+        let keychain = Keychain(service: AppConfig.appBundleIdentifier)
         let tokenStore = TokenStore(keychain: keychain)
         let hosts = APIHosts(AppConfig.apiBaseURLs)
         let client = APIClient(hosts: hosts, tokenStore: tokenStore)

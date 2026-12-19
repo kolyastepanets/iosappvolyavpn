@@ -55,6 +55,7 @@ targets:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Dark
         API_BASE_URLS: $(API_BASE_URLS)
+        VolyaAppBundleID: $(APP_BUNDLE_ID)
         GIDClientID: $(GOOGLE_IOS_CLIENT_ID)
         CFBundleURLTypes:
           - CFBundleURLName: google-sign-in
@@ -69,6 +70,8 @@ targets:
           - packet-tunnel-provider
         com.apple.developer.applesignin:
           - Default
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(APP_BUNDLE_ID)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
@@ -86,12 +89,22 @@ targets:
     sources:
       - path: PacketTunnel
       - path: Shared
+      - path: VolyaVPN/App/AppConfig.swift
+      - path: VolyaVPN/Data/API
+      - path: VolyaVPN/Data/Local/Keychain.swift
+      - path: VolyaVPN/Data/Local/TokenStore.swift
+      - path: VolyaVPN/Telemetry/ConnectReporter.swift
+      - path: VolyaVPN/Tunnel/ConnectPlan.swift
+      - path: VolyaVPN/Tunnel/DeviceInfo.swift
+      - path: VolyaVPN/Tunnel/TunnelSpec+Session.swift
     info:
       path: PacketTunnel/Info.plist
       properties:
         CFBundleDisplayName: VolyaVPN Tunnel
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        API_BASE_URLS: $(API_BASE_URLS)
+        VolyaAppBundleID: $(APP_BUNDLE_ID)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
@@ -100,6 +113,8 @@ targets:
       properties:
         com.apple.developer.networking.networkextension:
           - packet-tunnel-provider
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(APP_BUNDLE_ID)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).PacketTunnel
@@ -132,6 +147,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
 
 schemes:
   VolyaVPN:

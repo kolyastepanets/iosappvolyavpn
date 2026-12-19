@@ -50,7 +50,7 @@ final class TunnelManager: ObservableObject {
         syncWithSystemStatus()
     }
 
-    func connect(session: VpnSessionDTO, serverName: String, privateKey: String) async throws {
+    func connect(session: VpnSessionDTO, serverName: String, serverId: Int, privateKey: String) async throws {
         isConnectFlowActive = true
         state = .connecting
         defer { isConnectFlowActive = false }
@@ -70,6 +70,7 @@ final class TunnelManager: ObservableObject {
                         route,
                         session: session,
                         serverName: serverName,
+                        serverId: serverId,
                         privateKey: privateKey,
                         timeout: ConnectPlan.timeout(routes: routes, index: index)
                     )
@@ -103,6 +104,7 @@ final class TunnelManager: ObservableObject {
         _ route: ConnectRoute,
         session: VpnSessionDTO,
         serverName: String,
+        serverId: Int,
         privateKey: String,
         timeout: TimeInterval
     ) async throws {
@@ -110,6 +112,7 @@ final class TunnelManager: ObservableObject {
             session: session,
             privateKey: privateKey,
             serverName: serverName,
+            serverId: serverId,
             endpoint: route.endpointOverride,
             wss: route.wssTransport,
             handshakeTimeout: timeout
@@ -139,6 +142,10 @@ final class TunnelManager: ObservableObject {
             await stop(manager)
         }
         try await Task.sleep(nanoseconds: Self.retryPauseNanoseconds)
+    }
+
+    func refreshStatus() {
+        syncWithSystemStatus()
     }
 
     func disconnect() async {

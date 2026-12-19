@@ -9,6 +9,13 @@ struct TunnelSpec: Codable, Equatable {
         var remotePort: Int
     }
 
+    struct Route: Codable, Equatable {
+        var transport: String
+        var endpoint: String
+        var wss: Wss?
+        var handshakeTimeout: Double
+    }
+
     struct Obfuscation: Codable, Equatable {
         var jc: Int
         var jmin: Int
@@ -33,8 +40,12 @@ struct TunnelSpec: Codable, Equatable {
     var persistentKeepalive: Int
     var handshakeTimeout: Double?
     var wss: Wss?
+    var peerId: Int?
+    var serverId: Int?
+    var routes: [Route]?
 
     static let providerConfigurationKey = "tunnelSpec"
+    static let defaultHandshakeTimeout: Double = 12
 
     func providerConfiguration() throws -> [String: Any] {
         [Self.providerConfigurationKey: try JSONEncoder().encode(self)]
@@ -52,7 +63,10 @@ struct TunnelSpec: Codable, Equatable {
         allowedIPs: [String],
         persistentKeepalive: Int,
         handshakeTimeout: Double? = nil,
-        wss: Wss? = nil
+        wss: Wss? = nil,
+        peerId: Int? = nil,
+        serverId: Int? = nil,
+        routes: [Route]? = nil
     ) {
         self.serverName = serverName
         self.privateKey = privateKey
@@ -66,6 +80,9 @@ struct TunnelSpec: Codable, Equatable {
         self.persistentKeepalive = persistentKeepalive
         self.handshakeTimeout = handshakeTimeout
         self.wss = wss
+        self.peerId = peerId
+        self.serverId = serverId
+        self.routes = routes
     }
 
     init?(providerConfiguration: [String: Any]?) {
@@ -74,6 +91,37 @@ struct TunnelSpec: Codable, Equatable {
             let spec = try? JSONDecoder().decode(TunnelSpec.self, from: data)
         else { return nil }
         self = spec
+    }
+
+    var currentRoute: Route {
+        routes?.first { $0.endpoint == endpoint && $0.wss == wss }
+            ?? Route(
+                transport: wss == nil ? "direct" : "wss",
+                endpoint: endpoint,
+                wss: wss,
+                handshakeTimeout: handshakeTimeout ?? Self.defaultHandshakeTimeout
+            )
+    }
+
+    var plannedRoutes: [Route] {
+        guard let routes, !routes.isEmpty else { return [currentRoute] }
+        return routes
+    }
+
+    func route(matching other: Route) -> Route {
+        plannedRoutes.first { $0.transport == other.transport } ?? plannedRoutes[0]
+    }
+
+    func using(_ route: Route) -> TunnelSpec {
+        var spec = self
+        spec.endpoint = route.endpoint
+        spec.wss = route.wss
+        spec.handshakeTimeout = route.handshakeTimeout
+        return spec
+    }
+
+    static func loopbackEndpoint(port: Int) -> String {
+        "127.0.0.1:\(port)"
     }
 
     static func splitList(_ value: String) -> [String] {
@@ -114,13 +162,20 @@ enum TunnelFailure: Int {
 }
 
 enum WireGuardRuntimeStatus {
+    private static let handshakePrefix = "last_handshake_time_sec="
+
     static func hasCompletedHandshake(_ uapiConfiguration: String) -> Bool {
+        latestHandshake(uapiConfiguration) > 0
+    }
+
+    static func latestHandshake(_ uapiConfiguration: String) -> TimeInterval {
         uapiConfiguration
             .split(whereSeparator: \.isNewline)
-            .contains { line in
-                guard line.hasPrefix("last_handshake_time_sec=") else { return false }
-                let value = line.dropFirst("last_handshake_time_sec=".count)
-                return (Int64(value) ?? 0) > 0
+            .compactMap { line -> Int64? in
+                guard line.hasPrefix(handshakePrefix) else { return nil }
+                return Int64(line.dropFirst(handshakePrefix.count))
             }
+            .max()
+            .map { TimeInterval($0) } ?? 0
     }
 }

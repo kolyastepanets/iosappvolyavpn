@@ -10,10 +10,12 @@ final class TokenStore {
     private let keychain: Keychain
     private let defaults: UserDefaults
 
-    init(keychain: Keychain, defaults: UserDefaults = .standard) {
+    init(keychain: Keychain, defaults: UserDefaults = .standard, clearsOnFreshInstall: Bool = true) {
         self.keychain = keychain
         self.defaults = defaults
-        clearIfFreshInstall()
+        if clearsOnFreshInstall {
+            clearIfFreshInstall()
+        }
     }
 
     var token: String? { keychain.string(for: Key.jwt) }

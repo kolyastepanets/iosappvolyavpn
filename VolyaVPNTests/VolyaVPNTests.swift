@@ -447,3 +447,146 @@ final class WssRouteTests: XCTestCase {
         XCTAssertEqual(WstunnelToken.upgradePath(prefix: "/s3cretpath/"), "/s3cretpath/events")
     }
 }
+
+final class StallDetectorTests: XCTestCase {
+    private let wallNow: TimeInterval = 1_800_000_000
+    private let poll = StallDetector.pollInterval
+    private var fresh: TimeInterval { wallNow - 60 }
+    private var stale: TimeInterval { wallNow - StallDetector.stallAfter - 1 }
+
+    func testFreshHandshakeNeverReconnects() {
+        var detector = StallDetector()
+        for check in 0..<5 {
+            XCTAssertFalse(detector.shouldReconnect(latestHandshake: fresh, wallNow: wallNow, monotonicNow: Double(check) * poll))
+        }
+    }
+
+    func testStaleHandshakeReconnectsOnTheSecondCheck() {
+        var detector = StallDetector()
+        XCTAssertFalse(detector.shouldReconnect(latestHandshake: stale, wallNow: wallNow, monotonicNow: 0))
+        XCTAssertTrue(detector.shouldReconnect(latestHandshake: stale, wallNow: wallNow, monotonicNow: poll))
+    }
+
+    func testMissingHandshakeCountsAsStale() {
+        var detector = StallDetector()
+        XCTAssertFalse(detector.shouldReconnect(latestHandshake: 0, wallNow: wallNow, monotonicNow: 0))
+        XCTAssertTrue(detector.shouldReconnect(latestHandshake: 0, wallNow: wallNow, monotonicNow: poll))
+    }
+
+    func testAFreshHandshakeBetweenChecksRestartsTheConfirmation() {
+        var detector = StallDetector()
+        XCTAssertFalse(detector.shouldReconnect(latestHandshake: stale, wallNow: wallNow, monotonicNow: 0))
+        XCTAssertFalse(detector.shouldReconnect(latestHandshake: fresh, wallNow: wallNow, monotonicNow: poll))
+        XCTAssertFalse(detector.shouldReconnect(latestHandshake: stale, wallNow: wallNow, monotonicNow: 2 * poll))
+        XCTAssertTrue(detector.shouldReconnect(latestHandshake: stale, wallNow: wallNow, monotonicNow: 3 * poll))
+    }
+
+    func testAfterAFailedReconnectWaitsBeforeTryingAgain() {
+        var detector = StallDetector()
+        _ = detector.shouldReconnect(latestHandshake: 0, wallNow: wallNow, monotonicNow: 0)
+        XCTAssertTrue(detector.shouldReconnect(latestHandshake: 0, wallNow: wallNow, monotonicNow: poll))
+        XCTAssertFalse(detector.shouldReconnect(latestHandshake: 0, wallNow: wallNow, monotonicNow: 2 * poll))
+        XCTAssertFalse(detector.shouldReconnect(latestHandshake: 0, wallNow: wallNow, monotonicNow: poll + StallDetector.retryAfter - 1))
+        XCTAssertTrue(detector.shouldReconnect(latestHandshake: 0, wallNow: wallNow, monotonicNow: poll + StallDetector.retryAfter))
+    }
+
+    func testRecoveryClearsTheRetryWait() {
+        var detector = StallDetector()
+        _ = detector.shouldReconnect(latestHandshake: stale, wallNow: wallNow, monotonicNow: 0)
+        XCTAssertTrue(detector.shouldReconnect(latestHandshake: stale, wallNow: wallNow, monotonicNow: poll))
+        XCTAssertFalse(detector.shouldReconnect(latestHandshake: fresh, wallNow: wallNow, monotonicNow: 2 * poll))
+        XCTAssertFalse(detector.shouldReconnect(latestHandshake: stale, wallNow: wallNow, monotonicNow: 3 * poll))
+        XCTAssertTrue(detector.shouldReconnect(latestHandshake: stale, wallNow: wallNow, monotonicNow: 4 * poll))
+    }
+}
+
+final class StallRecoveryTests: XCTestCase {
+    func testPremiumAccountGetsAFreshSession() {
+        XCTAssertEqual(StallRecovery.afterFailedReconnect(.answered(subscribed: true)), .freshSession)
+    }
+
+    func testFreeOrLapsedAccountDisconnectsInsteadOfFightingAnotherDevice() {
+        XCTAssertEqual(StallRecovery.afterFailedReconnect(.answered(subscribed: false)), .disconnect)
+    }
+
+    func testExpiredLoginDisconnects() {
+        XCTAssertEqual(StallRecovery.afterFailedReconnect(.failed(httpStatus: 401)), .disconnect)
+    }
+
+    func testUnreachableOrFailingAPIRestoresTheTunnel() {
+        XCTAssertEqual(StallRecovery.afterFailedReconnect(.failed(httpStatus: nil)), .restore)
+        XCTAssertEqual(StallRecovery.afterFailedReconnect(.failed(httpStatus: 502)), .restore)
+    }
+
+    func testRefusedSessionsDisconnect() {
+        for status in [401, 402, 403, 404] {
+            XCTAssertEqual(StallRecovery.afterSessionError(httpStatus: status), .disconnect, "HTTP \(status)")
+        }
+    }
+
+    func testNetworkAndServerErrorsOnANewSessionRestoreTheTunnel() {
+        for status in [nil, 500, 502, 503] as [Int?] {
+            XCTAssertEqual(StallRecovery.afterSessionError(httpStatus: status), .restore, "HTTP \(String(describing: status))")
+        }
+    }
+}
+
+final class ReconnectRouteTests: XCTestCase {
+    private func session(_ extra: String = "") throws -> VpnSessionDTO {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(VpnSessionResponse.self, from: Data("""
+        {"vpn_session":{"peer_id":9,
+          "interface":{"address":"10.8.0.2/32","dns":"1.1.1.1","mtu":1200,"amnezia":false},
+          "peer":{"public_key":"cGVlcg==","endpoint":"173.242.60.229:41642","allowed_ips":"0.0.0.0/0","persistent_keepalive":25}
+          \(extra)}}
+        """.utf8)).vpnSession
+    }
+
+    private let relayJSON = #", "relay_endpoint": "185.200.84.45:41642""#
+    private let wssJSON = #", "fallback_transport": {"type":"wss","host":"media.littleplanespotter.com","port":443,"path":"s3cretpath","local_port":51820,"remote_port":41642}"#
+
+    func testSpecCarriesTheWholeRoutePlanForTheExtension() throws {
+        let spec = TunnelSpec(session: try session(relayJSON), privateKey: "key", serverName: "Ukraine", serverId: 3)
+        XCTAssertEqual(spec.peerId, 9)
+        XCTAssertEqual(spec.serverId, 3)
+        XCTAssertEqual(spec.routes?.map(\.transport), ["direct", "relay", "direct"])
+        XCTAssertEqual(spec.routes?.map(\.endpoint), ["173.242.60.229:41642", "185.200.84.45:41642", "173.242.60.229:41642"])
+        XCTAssertEqual(spec.routes?.map(\.handshakeTimeout), [7, 12, 12])
+        XCTAssertEqual(TunnelSpec(providerConfiguration: try spec.providerConfiguration()), spec)
+    }
+
+    func testWssRoutePointsAtTheLocalBridge() throws {
+        let spec = TunnelSpec(session: try session(wssJSON), privateKey: "key", serverName: "Ukraine", serverId: 3)
+        let routes = try XCTUnwrap(spec.routes)
+        XCTAssertEqual(routes.map(\.transport), ["direct", "wss"])
+        XCTAssertEqual(routes[1].endpoint, "127.0.0.1:51820")
+        XCTAssertEqual(routes[1].wss?.host, "media.littleplanespotter.com")
+        XCTAssertNil(routes[0].wss)
+    }
+
+    func testCurrentRouteFollowsTheAppliedRoute() throws {
+        let spec = TunnelSpec(session: try session(relayJSON), privateKey: "key", serverName: "Ukraine", serverId: 3)
+        XCTAssertEqual(spec.currentRoute.transport, "direct")
+
+        let relayed = spec.using(try XCTUnwrap(spec.routes)[1])
+        XCTAssertEqual(relayed.endpoint, "185.200.84.45:41642")
+        XCTAssertEqual(relayed.handshakeTimeout, 12)
+        XCTAssertEqual(relayed.currentRoute.transport, "relay")
+        XCTAssertEqual(spec.route(matching: relayed.currentRoute).endpoint, "185.200.84.45:41642")
+    }
+
+    func testSpecWithoutRoutesRetriesItsOwnEndpoint() throws {
+        let legacy = #"{"serverName":"Ukraine","privateKey":"key","addresses":["10.8.0.2/32"],"dns":["1.1.1.1"],"mtu":1200,"peerPublicKey":"cGVlcg==","endpoint":"173.242.60.229:41642","allowedIPs":["0.0.0.0/0"],"persistentKeepalive":25}"#
+        let spec = try XCTUnwrap(TunnelSpec(providerConfiguration: [TunnelSpec.providerConfigurationKey: Data(legacy.utf8)]))
+        XCTAssertNil(spec.serverId)
+        XCTAssertEqual(spec.plannedRoutes, [TunnelSpec.Route(transport: "direct", endpoint: "173.242.60.229:41642", wss: nil, handshakeTimeout: 12)])
+    }
+
+    func testLatestHandshakeTakesTheNewestPeer() {
+        let uapi = "public_key=aa\nlast_handshake_time_sec=100\nlast_handshake_time_nsec=5\npublic_key=bb\nlast_handshake_time_sec=250\n"
+        XCTAssertEqual(WireGuardRuntimeStatus.latestHandshake(uapi), 250)
+        XCTAssertEqual(WireGuardRuntimeStatus.latestHandshake("last_handshake_time_sec=0\n"), 0)
+        XCTAssertEqual(WireGuardRuntimeStatus.latestHandshake(""), 0)
+    }
+}

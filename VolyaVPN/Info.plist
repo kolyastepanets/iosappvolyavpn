@@ -53,5 +53,7 @@
 	</array>
 	<key>UIUserInterfaceStyle</key>
 	<string>Dark</string>
+	<key>VolyaAppBundleID</key>
+	<string>$(APP_BUNDLE_ID)</string>
 </dict>
 </plist>

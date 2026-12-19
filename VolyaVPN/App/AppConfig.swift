@@ -26,7 +26,11 @@ enum AppConfig {
         return value
     }()
 
-    static let tunnelBundleIdentifier = (Bundle.main.bundleIdentifier ?? "com.volyavpn.app") + ".PacketTunnel"
+    static let appBundleIdentifier = Bundle.main.object(forInfoDictionaryKey: "VolyaAppBundleID") as? String
+        ?? Bundle.main.bundleIdentifier
+        ?? "com.volyavpn.app"
+
+    static let tunnelBundleIdentifier = appBundleIdentifier + ".PacketTunnel"
 
     static let tunnelDescription = "VolyaVPN"
 
