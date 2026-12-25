@@ -1,4 +1,4 @@
-# Volya VPN — iOS
+# VolyaVPN — iOS
 
 Native port of `volya-android`: SwiftUI app + Packet Tunnel network extension running
 AmneziaWG (via `amneziawg-apple`'s `WireGuardKit`).
@@ -147,7 +147,7 @@ Without them sign-in works, but deleted accounts keep their Apple authorization.
 
 ## What the app sends
 
-All requests go to the Volya API (`API_BASE_URLS`) with `Accept-Language` (the app's language)
+All requests go to the VolyaVPN API (`API_BASE_URLS`) with `Accept-Language` (the app's language)
 and, after sign-in, `Authorization: Bearer <JWT>`. Definitions: `VolyaVPN/Data/API/APIClient.swift`
 and `VolyaVPN/Data/API/DTOs.swift`.
 

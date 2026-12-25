@@ -1,6 +1,6 @@
 # Third-party notices
 
-The Volya VPN iOS app is licensed under the Apache License 2.0 (see `LICENSE`).
+The VolyaVPN iOS app is licensed under the Apache License 2.0 (see `LICENSE`).
 The app is built with these third-party components, none of which is stored in this repository:
 
 ## amneziawg-apple
