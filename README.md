@@ -24,11 +24,10 @@ Fill `Config/Local.xcconfig` (created by bootstrap, gitignored):
 | `GOOGLE_IOS_CLIENT_ID_PREFIX` | iOS OAuth client ID **without** `.apps.googleusercontent.com` |
 | `API_BASE_URLS` | optional override, e.g. `http:/$()/192.168.1.20:4000` for a LAN backend |
 
-`API_BASE_URLS` is a space-separated list tried in order, as on Android. Default:
-`https://feed.littleplanespotter.com https://volyavpn.com` (the neutral Cloudflare front first,
-for networks that block volyavpn.com by category). The client moves to the next host on a network
-error or a Cloudflare challenge (`cf-mitigated`) and sticks to the host that answered; the
-`net_check` probe uses that host too.
+`API_BASE_URLS` is a space-separated list tried in order, as on Android (default in
+`Config/Base.xcconfig`). The client moves to the next host on a network error or a Cloudflare
+challenge (`cf-mitigated`) and sticks to the host that answered; the `net_check` probe uses that
+host too.
 
 Adding or removing source files or `.lproj` folders needs `xcodegen generate` (or `scripts/bootstrap.sh`).
 
@@ -73,8 +72,7 @@ protocol itself (`PacketTunnel/WssBridge.swift`). It listens on UDP `127.0.0.1:<
 the WireGuard endpoint points at, opens `wss://<host>/<path>/events` with
 `Sec-WebSocket-Protocol: v1, authorization.bearer.<JWT>` (`Shared/WstunnelToken.swift`; the server
 reads the JWT without checking its signature) and carries one UDP datagram per binary WebSocket
-message. The extension's own connections bypass the tunnel. `tmp/wss_handshake_check.sh` in the
-parent folder checks the handshake against production from a Mac.
+message. The extension's own connections bypass the tunnel.
 
 After every connect that got a `vpn_session` the app sends `POST /api/v1/connect_reports`
 (`platform: "ios"`, outcome, the route that was used — `direct`, `relay` or `wss` — the attempt count, and the
@@ -146,3 +144,35 @@ Without them sign-in works, but deleted accounts keep their Apple authorization.
   profile can't be toggled on from Settings afterwards.
 - Device name sent to the backend is `Apple <model> (<first 4 chars of public key>)` so two
   identical iPhones on one account don't collapse into one device and revoke each other's peer.
+
+## What the app sends
+
+All requests go to the Volya API (`API_BASE_URLS`) with `Accept-Language` (the app's language)
+and, after sign-in, `Authorization: Bearer <JWT>`. Definitions: `VolyaVPN/Data/API/APIClient.swift`
+and `VolyaVPN/Data/API/DTOs.swift`.
+
+| When | Request | Data |
+|---|---|---|
+| Sign up / sign in | `POST /api/v1/signup`, `POST /api/v1/login` | email, password |
+| Sign in with Google / Apple | `POST /api/v1/auth/google`, `POST /api/v1/auth/apple` | Google ID token; Apple ID token and authorization code |
+| Sign out, delete account | `DELETE /api/v1/logout`, `DELETE /api/v1/account` | — |
+| Server list, account status | `GET /api/v1/servers`, `GET /api/v1/me` | — |
+| Connect | `POST /api/v1/vpn_sessions` | server ID, device name (`Apple <model identifier> (<first 4 characters of the public key>)`), the device's WireGuard public key |
+| After a connect | `GET /api/v1/net_check` | downloads 64 KB through the tunnel to check that it carries traffic |
+| After a connect | `POST /api/v1/connect_reports` | peer ID, outcome, route (`direct`, `relay`, `wss`), attempts, duration, network type, error text, app version, platform |
+| Purchase | `POST /api/v1/app_store_purchases` | StoreKit signed transaction and renewal info |
+
+- The WireGuard private key is generated on the device and stays there: in the Keychain
+  (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) and in the iOS VPN configuration the
+  Packet Tunnel extension reads.
+- Traffic inside the tunnel is handled by `WireGuardKit`; `PacketTunnel/WssBridge.swift` only
+  forwards already-encrypted WireGuard datagrams over WebSocket.
+- No analytics, advertising or crash-reporting SDKs: the only package dependencies are
+  amneziawg-apple and GoogleSignIn-iOS (`project.yml`).
+- Sign in with Google, Sign in with Apple and StoreKit talk to Google and Apple directly.
+- The server stores the request's IP address with each connect report. What the server keeps and
+  for how long: [volyavpn.com/privacy](https://volyavpn.com/privacy).
+
+## License
+
+Apache License 2.0, see `LICENSE`. Third-party components: `THIRD_PARTY_NOTICES.md`.

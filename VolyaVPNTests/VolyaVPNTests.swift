@@ -14,7 +14,7 @@ final class DTODecodingTests: XCTestCase {
         {"vpn_session":{"peer_id":7,
           "interface":{"address":"10.8.0.5/32","dns":"1.1.1.1, 1.0.0.1","mtu":1280,"amnezia":true,
             "awg":{"jc":4,"jmin":40,"jmax":70,"s1":15,"s2":68,"h1":1234567890,"h2":3000000000,"h3":"5-10","h4":4}},
-          "peer":{"public_key":"cGVlcg==","endpoint":"130.0.238.92:51820","allowed_ips":"0.0.0.0/0, ::/0","persistent_keepalive":25}}}
+          "peer":{"public_key":"cGVlcg==","endpoint":"203.0.113.5:51820","allowed_ips":"0.0.0.0/0, ::/0","persistent_keepalive":25}}}
         """)
         let session = response.vpnSession
         XCTAssertEqual(session.peerId, 7)
@@ -314,12 +314,12 @@ final class ConnectPlanTests: XCTestCase {
         return try decoder.decode(VpnSessionResponse.self, from: Data("""
         {"vpn_session":{"peer_id":1,
           "interface":{"address":"10.8.0.2/32","dns":"1.1.1.1","mtu":1200,"amnezia":false},
-          "peer":{"public_key":"cGVlcg==","endpoint":"173.242.60.229:41642","allowed_ips":"0.0.0.0/0","persistent_keepalive":25}
+          "peer":{"public_key":"cGVlcg==","endpoint":"203.0.113.10:41642","allowed_ips":"0.0.0.0/0","persistent_keepalive":25}
           \(extra)}}
         """.utf8)).vpnSession
     }
 
-    private let relay = ConnectRoute.relay(endpoint: "185.200.84.45:41642")
+    private let relay = ConnectRoute.relay(endpoint: "198.51.100.20:41642")
 
     func testWithoutRelayRetriesDirectThreeTimes() throws {
         let routes = ConnectPlan.routes(for: try session())
@@ -328,14 +328,14 @@ final class ConnectPlanTests: XCTestCase {
     }
 
     func testRelayIsTriedAfterAShortDirectAttempt() throws {
-        let routes = ConnectPlan.routes(for: try session(#", "relay_endpoint": "185.200.84.45:41642""#))
+        let routes = ConnectPlan.routes(for: try session(#", "relay_endpoint": "198.51.100.20:41642""#))
         XCTAssertEqual(routes, [.direct, relay, .direct])
         XCTAssertEqual(routes.indices.map { ConnectPlan.timeout(routes: routes, index: $0) }, [7, 12, 12])
         XCTAssertEqual(routes.map(\.transportName), ["direct", "relay", "direct"])
     }
 
     func testRelayFirstStartsWithTheRelay() throws {
-        let routes = ConnectPlan.routes(for: try session(#", "relay_endpoint": "185.200.84.45:41642", "relay_first": true"#))
+        let routes = ConnectPlan.routes(for: try session(#", "relay_endpoint": "198.51.100.20:41642", "relay_first": true"#))
         XCTAssertEqual(routes, [relay, .direct])
         XCTAssertEqual(routes.indices.map { ConnectPlan.timeout(routes: routes, index: $0) }, [12, 12])
     }
@@ -350,14 +350,14 @@ final class ConnectPlanTests: XCTestCase {
             session: try session(), privateKey: "key", serverName: "Ukraine",
             endpoint: relay.endpointOverride, handshakeTimeout: 7
         )
-        XCTAssertEqual(spec.endpoint, "185.200.84.45:41642")
+        XCTAssertEqual(spec.endpoint, "198.51.100.20:41642")
         XCTAssertEqual(spec.handshakeTimeout, 7)
         XCTAssertEqual(TunnelSpec(providerConfiguration: try spec.providerConfiguration()), spec)
-        XCTAssertEqual(TunnelSpec(session: try session(), privateKey: "key", serverName: "Ukraine").endpoint, "173.242.60.229:41642")
+        XCTAssertEqual(TunnelSpec(session: try session(), privateKey: "key", serverName: "Ukraine").endpoint, "203.0.113.10:41642")
     }
 
     func testConfigsSavedByOlderBuildsStillDecode() throws {
-        let legacy = #"{"serverName":"Ukraine","privateKey":"key","addresses":["10.8.0.2/32"],"dns":["1.1.1.1"],"mtu":1200,"peerPublicKey":"cGVlcg==","endpoint":"173.242.60.229:41642","allowedIPs":["0.0.0.0/0"],"persistentKeepalive":25}"#
+        let legacy = #"{"serverName":"Ukraine","privateKey":"key","addresses":["10.8.0.2/32"],"dns":["1.1.1.1"],"mtu":1200,"peerPublicKey":"cGVlcg==","endpoint":"203.0.113.10:41642","allowedIPs":["0.0.0.0/0"],"persistentKeepalive":25}"#
         let spec = try XCTUnwrap(TunnelSpec(providerConfiguration: [TunnelSpec.providerConfigurationKey: Data(legacy.utf8)]))
         XCTAssertNil(spec.handshakeTimeout)
         XCTAssertEqual(spec.serverName, "Ukraine")
@@ -371,12 +371,12 @@ final class WssRouteTests: XCTestCase {
         return try decoder.decode(VpnSessionResponse.self, from: Data("""
         {"vpn_session":{"peer_id":1,
           "interface":{"address":"10.8.0.2/32","dns":"1.1.1.1","mtu":1200,"amnezia":false},
-          "peer":{"public_key":"cGVlcg==","endpoint":"173.242.60.229:41642","allowed_ips":"0.0.0.0/0","persistent_keepalive":25}
+          "peer":{"public_key":"cGVlcg==","endpoint":"203.0.113.10:41642","allowed_ips":"0.0.0.0/0","persistent_keepalive":25}
           \(extra)}}
         """.utf8)).vpnSession
     }
 
-    private let wssJSON = #""type":"wss","host":"media.littleplanespotter.com","port":443,"path":"s3cretpath","local_port":51820,"remote_port":41642"#
+    private let wssJSON = #""type":"wss","host":"wss.example.com","port":443,"path":"s3cretpath","local_port":51820,"remote_port":41642"#
 
     private func wss(_ s: VpnSessionDTO, fallback: Bool) -> ConnectRoute {
         .wss(fallback ? s.fallbackTransport! : s.transport!, isFallback: fallback)
@@ -400,15 +400,15 @@ final class WssRouteTests: XCTestCase {
     }
 
     func testAutoServerWithRelayTriesDirectRelayThenWss() throws {
-        let s = try session(", \"fallback_transport\": {\(wssJSON)}, \"relay_endpoint\": \"185.200.84.45:41642\"")
+        let s = try session(", \"fallback_transport\": {\(wssJSON)}, \"relay_endpoint\": \"198.51.100.20:41642\"")
         let routes = ConnectPlan.routes(for: s)
-        XCTAssertEqual(routes, [.direct, .relay(endpoint: "185.200.84.45:41642"), wss(s, fallback: true)])
+        XCTAssertEqual(routes, [.direct, .relay(endpoint: "198.51.100.20:41642"), wss(s, fallback: true)])
         XCTAssertEqual(routes.indices.map { ConnectPlan.timeout(routes: routes, index: $0) }, [7, 12, 12])
         XCTAssertEqual(routes.map(\.transportName), ["direct", "relay", "wss"])
     }
 
     func testForcedWssServerGetsTwoWssAttempts() throws {
-        let s = try session(", \"transport\": {\(wssJSON)}, \"relay_endpoint\": \"185.200.84.45:41642\"")
+        let s = try session(", \"transport\": {\(wssJSON)}, \"relay_endpoint\": \"198.51.100.20:41642\"")
         XCTAssertEqual(ConnectPlan.routes(for: s), [wss(s, fallback: false), wss(s, fallback: false)])
     }
 
@@ -416,7 +416,7 @@ final class WssRouteTests: XCTestCase {
         let s = try session(", \"fallback_transport\": {\(wssJSON)}")
         let spec = TunnelSpec(session: s, privateKey: "key", serverName: "Ukraine", wss: s.fallbackTransport, handshakeTimeout: 12)
         XCTAssertEqual(spec.endpoint, "127.0.0.1:51820")
-        XCTAssertEqual(spec.wss, TunnelSpec.Wss(host: "media.littleplanespotter.com", port: 443, path: "s3cretpath", localPort: 51820, remotePort: 41642))
+        XCTAssertEqual(spec.wss, TunnelSpec.Wss(host: "wss.example.com", port: 443, path: "s3cretpath", localPort: 51820, remotePort: 41642))
         XCTAssertEqual(TunnelSpec(providerConfiguration: try spec.providerConfiguration()), spec)
     }
 
@@ -538,20 +538,20 @@ final class ReconnectRouteTests: XCTestCase {
         return try decoder.decode(VpnSessionResponse.self, from: Data("""
         {"vpn_session":{"peer_id":9,
           "interface":{"address":"10.8.0.2/32","dns":"1.1.1.1","mtu":1200,"amnezia":false},
-          "peer":{"public_key":"cGVlcg==","endpoint":"173.242.60.229:41642","allowed_ips":"0.0.0.0/0","persistent_keepalive":25}
+          "peer":{"public_key":"cGVlcg==","endpoint":"203.0.113.10:41642","allowed_ips":"0.0.0.0/0","persistent_keepalive":25}
           \(extra)}}
         """.utf8)).vpnSession
     }
 
-    private let relayJSON = #", "relay_endpoint": "185.200.84.45:41642""#
-    private let wssJSON = #", "fallback_transport": {"type":"wss","host":"media.littleplanespotter.com","port":443,"path":"s3cretpath","local_port":51820,"remote_port":41642}"#
+    private let relayJSON = #", "relay_endpoint": "198.51.100.20:41642""#
+    private let wssJSON = #", "fallback_transport": {"type":"wss","host":"wss.example.com","port":443,"path":"s3cretpath","local_port":51820,"remote_port":41642}"#
 
     func testSpecCarriesTheWholeRoutePlanForTheExtension() throws {
         let spec = TunnelSpec(session: try session(relayJSON), privateKey: "key", serverName: "Ukraine", serverId: 3)
         XCTAssertEqual(spec.peerId, 9)
         XCTAssertEqual(spec.serverId, 3)
         XCTAssertEqual(spec.routes?.map(\.transport), ["direct", "relay", "direct"])
-        XCTAssertEqual(spec.routes?.map(\.endpoint), ["173.242.60.229:41642", "185.200.84.45:41642", "173.242.60.229:41642"])
+        XCTAssertEqual(spec.routes?.map(\.endpoint), ["203.0.113.10:41642", "198.51.100.20:41642", "203.0.113.10:41642"])
         XCTAssertEqual(spec.routes?.map(\.handshakeTimeout), [7, 12, 12])
         XCTAssertEqual(TunnelSpec(providerConfiguration: try spec.providerConfiguration()), spec)
     }
@@ -561,7 +561,7 @@ final class ReconnectRouteTests: XCTestCase {
         let routes = try XCTUnwrap(spec.routes)
         XCTAssertEqual(routes.map(\.transport), ["direct", "wss"])
         XCTAssertEqual(routes[1].endpoint, "127.0.0.1:51820")
-        XCTAssertEqual(routes[1].wss?.host, "media.littleplanespotter.com")
+        XCTAssertEqual(routes[1].wss?.host, "wss.example.com")
         XCTAssertNil(routes[0].wss)
     }
 
@@ -570,17 +570,17 @@ final class ReconnectRouteTests: XCTestCase {
         XCTAssertEqual(spec.currentRoute.transport, "direct")
 
         let relayed = spec.using(try XCTUnwrap(spec.routes)[1])
-        XCTAssertEqual(relayed.endpoint, "185.200.84.45:41642")
+        XCTAssertEqual(relayed.endpoint, "198.51.100.20:41642")
         XCTAssertEqual(relayed.handshakeTimeout, 12)
         XCTAssertEqual(relayed.currentRoute.transport, "relay")
-        XCTAssertEqual(spec.route(matching: relayed.currentRoute).endpoint, "185.200.84.45:41642")
+        XCTAssertEqual(spec.route(matching: relayed.currentRoute).endpoint, "198.51.100.20:41642")
     }
 
     func testSpecWithoutRoutesRetriesItsOwnEndpoint() throws {
-        let legacy = #"{"serverName":"Ukraine","privateKey":"key","addresses":["10.8.0.2/32"],"dns":["1.1.1.1"],"mtu":1200,"peerPublicKey":"cGVlcg==","endpoint":"173.242.60.229:41642","allowedIPs":["0.0.0.0/0"],"persistentKeepalive":25}"#
+        let legacy = #"{"serverName":"Ukraine","privateKey":"key","addresses":["10.8.0.2/32"],"dns":["1.1.1.1"],"mtu":1200,"peerPublicKey":"cGVlcg==","endpoint":"203.0.113.10:41642","allowedIPs":["0.0.0.0/0"],"persistentKeepalive":25}"#
         let spec = try XCTUnwrap(TunnelSpec(providerConfiguration: [TunnelSpec.providerConfigurationKey: Data(legacy.utf8)]))
         XCTAssertNil(spec.serverId)
-        XCTAssertEqual(spec.plannedRoutes, [TunnelSpec.Route(transport: "direct", endpoint: "173.242.60.229:41642", wss: nil, handshakeTimeout: 12)])
+        XCTAssertEqual(spec.plannedRoutes, [TunnelSpec.Route(transport: "direct", endpoint: "203.0.113.10:41642", wss: nil, handshakeTimeout: 12)])
     }
 
     func testLatestHandshakeTakesTheNewestPeer() {
